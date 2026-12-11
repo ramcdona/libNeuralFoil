@@ -16,7 +16,6 @@ class neuralfoil_public : public neuralfoil
 public:
     using neuralfoil::sigmoid;
     using neuralfoil::swish;
-    using neuralfoil::multiply;
     using neuralfoil::squared_mahalanobis_distance;
     using neuralfoil::net;
     using neuralfoil::evaluate;

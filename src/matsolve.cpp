@@ -8,6 +8,7 @@
 
 #include "matsolve.h"
 
+#include <stdexcept>
 #include <vector>
 
 #include <algorithm>  // for std::swap
@@ -199,6 +200,58 @@ void permute_columns( const signed_permutation & P, const std::vector < std::vec
         {
             B[ i ][ k ] = s * a[ k ];
         }
+    }
+}
+
+void multiply( const std::vector < std::vector < double > > & A, std::vector < double > & B, std::vector < double > & C )
+{
+    const size_t aRows = A.size();
+    const size_t aCols = A[0].size();
+
+    const size_t bRows = B.size();
+
+    if ( aCols != bRows )
+        throw std::invalid_argument("Incompatible matrix dimensions for multiplication");
+
+    C.clear();
+    C.resize( aRows, 0.0 );
+
+    for ( int i = 0; i < aRows; ++i )
+    {
+        for ( int k = 0; k < aCols; ++k )
+        {
+            C[ i ] += A[ i ][ k ] * B[ k ];
+        }
+    }
+}
+
+void multiply( const std::vector < std::vector < double > > & A, const std::vector < std::vector < double > > & B, std::vector < std::vector < double > > & C )
+{
+    const size_t aRows = A.size();
+    const size_t aCols = A[ 0 ].size();
+    const size_t bCols = B[ 0 ].size();
+
+    C.assign( aRows, std::vector < double > ( bCols, 0.0 ) );
+
+    for ( size_t i = 0; i < aRows; ++i )
+    {
+        for ( size_t k = 0; k < aCols; ++k )
+        {
+            for ( size_t j = 0; j < bCols; ++j )
+            {
+                C[ i ][ j ] += A[ i ][ k ] * B[ k ][ j ];
+            }
+        }
+    }
+}
+
+// v += u * s   where v, u are vectors and s is scalar
+void plus_equals( std::vector < double > & v, const std::vector < double > & u, const double s )
+{
+    const size_t n = v.size();
+    for ( size_t i = 0; i < n; i++ )
+    {
+        v[ i ] += s * u[ i ];
     }
 }
 
