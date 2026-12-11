@@ -240,6 +240,12 @@ void neuralfoil::evaluate_with_derivatives( double & analysis_confidence,
                                             const double & xtr_upper,
                                             const double & xtr_lower ) const
 {
+    if ( !m_LoadSuccess )
+    {
+        printf( "NeuralFoil model not loaded.\n" );
+        return;
+    }
+
     std::vector < double > x_net;
     inputs( x_net, CST_up, CST_low, CST_le, CST_te, alpharad, Re, n_crit, xtr_upper, xtr_lower );
 
@@ -328,6 +334,12 @@ void neuralfoil::evaluate_with_derivatives( double & analysis_confidence,
                                             const double & xtr_upper,
                                             const double & xtr_lower ) const
 {
+    if ( !m_LoadSuccess )
+    {
+        printf( "NeuralFoil model not loaded.\n" );
+        return;
+    }
+
     std::vector < double > x_net;
     inputs( x_net, CST_up, CST_low, CST_le, CST_te, alpharad, Re, n_crit, xtr_upper, xtr_lower );
 
