@@ -708,19 +708,59 @@ void neuralfoil::inputs_derivatives( std::vector < std::vector < double > > & dx
                                      const double & Re )
 {
     dx_du.assign( 25, std::vector < double > ( 23, 0.0 ) );
-    for ( int i = 0; i < 16; ++i )
+
+    std::vector < double > dx;
+    for ( int k = 0; k < 23; ++k )
     {
-        dx_du[ i ][ i ] = 1.0;                                   // CST_up, CST_low
+        input_tangent( dx, k, alpharad, Re );
+        for ( int i = 0; i < 25; ++i )
+        {
+            dx_du[ i ][ k ] = dx[ i ];
+        }
     }
-    dx_du[ 16 ][ 16 ] = 1.0;                                     // CST_le
-    dx_du[ 17 ][ 17 ] = 50.0;                                    // CST_te
-    dx_du[ 18 ][ 18 ] = 2.0 * cos( 2.0 * alpharad );             // sin( 2 * alpha )
-    dx_du[ 19 ][ 18 ] = -sin( alpharad );                        // cos( alpha )
-    dx_du[ 20 ][ 18 ] = 2.0 * sin( alpharad ) * cos( alpharad ); // 1 - cos^2( alpha )
-    dx_du[ 21 ][ 19 ] = 1.0 / ( 3.5 * Re );                      // ( log( Re ) - 12.5 ) / 3.5
-    dx_du[ 22 ][ 20 ] = 1.0 / 4.5;                               // ( n_crit - 9.0 ) / 4.5
-    dx_du[ 23 ][ 21 ] = 1.0;                                     // xtr_upper
-    dx_du[ 24 ][ 22 ] = 1.0;                                     // xtr_lower
+}
+
+// Column k of dx_du:  the derivative of the 25 network inputs with respect to input k of 23.
+void neuralfoil::input_tangent( std::vector < double > & dx,
+                                const int k,
+                                const double & alpharad,
+                                const double & Re )
+{
+    dx.assign( 25, 0.0 );
+    if ( k < 16 )
+    {
+        dx[ k ] = 1.0;                                           // CST_up, CST_low
+    }
+    else if ( k == 16 )
+    {
+        dx[ 16 ] = 1.0;                                          // CST_le
+    }
+    else if ( k == 17 )
+    {
+        dx[ 17 ] = 50.0;                                         // CST_te
+    }
+    else if ( k == 18 )
+    {
+        dx[ 18 ] = 2.0 * cos( 2.0 * alpharad );                  // sin( 2 * alpha )
+        dx[ 19 ] = -sin( alpharad );                             // cos( alpha )
+        dx[ 20 ] = 2.0 * sin( alpharad ) * cos( alpharad );      // 1 - cos^2( alpha )
+    }
+    else if ( k == 19 )
+    {
+        dx[ 21 ] = 1.0 / ( 3.5 * Re );                           // ( log( Re ) - 12.5 ) / 3.5
+    }
+    else if ( k == 20 )
+    {
+        dx[ 22 ] = 1.0 / 4.5;                                    // ( n_crit - 9.0 ) / 4.5
+    }
+    else if ( k == 21 )
+    {
+        dx[ 23 ] = 1.0;                                          // xtr_upper
+    }
+    else if ( k == 22 )
+    {
+        dx[ 24 ] = 1.0;                                          // xtr_lower
+    }
 }
 
 void neuralfoil::flipx( const std::vector < double > & x, std::vector < double > & xflip )

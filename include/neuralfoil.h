@@ -367,6 +367,11 @@ protected:
                                     const double & alpharad,
                                     const double & Re );
 
+    static void input_tangent( std::vector < double > & dx,
+                               int k,
+                               const double & alpharad,
+                               const double & Re );
+
     static void flipx( const std::vector < double > & x, std::vector < double > & xflip );
 
     static void unflipy( const std::vector < double > & y, std::vector < double > & yflip );
