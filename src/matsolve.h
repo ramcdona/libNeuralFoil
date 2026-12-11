@@ -18,5 +18,14 @@ void solve_least_squares( std::vector < double > &x, const std::vector < std::ve
 void quadratic_critical_point( double & xcrit, double & ycrit, double x0, double y0, double y1, double x2, double y2 );
 double quadratic_eval( double x, double x0, double y0, double y1, double x2, double y2 );
 
+// Entry i of P x is sign[ i ] * x[ index[ i ] ].
+struct signed_permutation
+{
+    std::vector < int > index;
+    std::vector < double > sign;
+};
+
+void permute( const signed_permutation & P, const std::vector < double > & x, std::vector < double > & y );
+
 } // namespace nf
 #endif //MATSOLVE_H

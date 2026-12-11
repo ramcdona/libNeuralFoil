@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../include/neuralfoil.h"
+#include "matsolve.h"
 
 #include <map>
 #include <set>
@@ -18,6 +19,103 @@
 
 namespace nf
 {
+
+// flipx as a signed permutation.  The upper and lower CST weights swap and change sign, CST_le and
+// sin( 2 alpha ) change sign, and the upper and lower transition locations swap.
+static signed_permutation make_flipx_permutation()
+{
+    const int n = 25;
+    signed_permutation P;
+    P.index.resize( n );
+    P.sign.assign( n, 1.0 );
+    for ( int i = 0; i < n; i++ )
+    {
+        P.index[ i ] = i;
+    }
+
+    // Flip Kulfan CST coefficients
+    const int ncst = 8;
+    for ( int i = 0; i < ncst; i++ )
+    {
+        P.index[ i ] = i + ncst;
+        P.sign[ i ] = -1.0;
+        P.index[ i + ncst ] = i;
+        P.sign[ i + ncst ] = -1.0;
+    }
+
+    P.sign[ 16 ] = -1.0;  // CST_le
+    P.sign[ 18 ] = -1.0;  // sin ( 2.0 * alpharad )
+
+    P.index[ 23 ] = 24;  // xtr_upper / xtr_lower
+    P.index[ 24 ] = 23;  // xtr_lower / xtr_upper
+
+    return P;
+}
+
+static const signed_permutation & flipx_permutation()
+{
+    static const signed_permutation P = make_flipx_permutation();
+    return P;
+}
+
+// unflipy as a signed permutation.  CL and CM change sign, and each upper and lower pair of outputs swaps, ue
+// with a change of sign.
+static signed_permutation make_unflipy_permutation()
+{
+    constexpr int isurf = 6; // Index for start of surface data.
+    constexpr int nsurf = 32; // Number of surface data points.
+    const int n = isurf + nsurf * 6;
+
+    signed_permutation P;
+    P.index.resize( n );
+    P.sign.assign( n, 1.0 );
+    for ( int i = 0; i < n; i++ )
+    {
+        P.index[ i ] = i;
+    }
+
+    P.sign[ 1 ] = -1.0;  // CL
+    P.sign[ 3 ] = -1.0;  // CM
+    P.index[ 4 ] = 5;  // switch Top_Xtr with Bot_Xtr
+    P.index[ 5 ] = 4;  // switch Bot_Xtr with Top_Xtr
+
+    for ( int i = 0; i < nsurf; i++ )
+    {
+        int j = i + isurf;
+
+        // switch upper and lower Ret, H
+        P.index[ j ] = j + nsurf * 3;
+        P.index[ j + nsurf ] = j + nsurf * 4;
+
+        P.index[ j + nsurf * 3 ] = j;
+        P.index[ j + nsurf * 4 ] = j + nsurf;
+
+        // switch upper_bl_ue/vinf with lower_bl_ue/vinf
+        P.index[ j + nsurf * 2 ] = j + nsurf * 5;
+        P.sign[ j + nsurf * 2 ] = -1.0;
+        P.index[ j + nsurf * 5 ] = j + nsurf * 2;
+        P.sign[ j + nsurf * 5 ] = -1.0;
+    }
+
+    return P;
+}
+
+static const signed_permutation & unflipy_permutation()
+{
+    static const signed_permutation P = make_unflipy_permutation();
+    return P;
+}
+
+// A dense matrix of P.
+static void permutation_matrix( const signed_permutation & P, std::vector < std::vector < double > > & M )
+{
+    const size_t n = P.index.size();
+    M.assign( n, std::vector < double > ( n, 0.0 ) );
+    for ( size_t i = 0; i < n; i++ )
+    {
+        M[ i ][ P.index[ i ] ] = P.sign[ i ];
+    }
+}
 
 neuralfoil::neuralfoil()
 {
@@ -502,6 +600,23 @@ void neuralfoil::mahalanobis_distance_derivatives( std::vector < double > & ddis
     }
 }
 
+// This was baked into training in order to ensure the network asymptotes to zero analysis confidence far away from the
+// training data.  Each symmetry path subtracts it from its confidence output, y0.
+void neuralfoil::subtract_confidence_asymptote( double & y0, const std::vector < double > & x ) const
+{
+    const int N_Input = 25;
+    y0 = y0 - squared_mahalanobis_distance( x ) / ( 2.0 * N_Input );
+}
+
+// Adds the derivatives of subtract_confidence_asymptote to dy0_dx, the derivatives of y0 with respect to x.
+void neuralfoil::add_confidence_asymptote_derivatives( std::vector < double > & dy0_dx, const std::vector < double > & x ) const
+{
+    const int N_Input = 25;
+    std::vector < double > ddist_dx;
+    mahalanobis_distance_derivatives( ddist_dx, x );
+    plus_equals( dy0_dx, ddist_dx, -1.0 / ( 2.0 * N_Input ) );
+}
+
 void neuralfoil::net( std::vector < double > x, std::vector < double > & y ) const
 {
 
@@ -571,23 +686,17 @@ void neuralfoil::net_with_derivatives( std::vector < double > x,
 
 void neuralfoil::evaluate( const std::vector < double > & x, std::vector < double > & y ) const
 {
-    int N_Input = 25;
-
     std::vector < double > ynormal;
     std::vector < double > xflip;
     std::vector < double > yflip;
     std::vector < double > yunflip;
 
     net( x, ynormal );
-
-    // This was baked into training in order to ensure the network asymptotes to zero analysis confidence far away from the training data.
-    ynormal[ 0 ] = ynormal[ 0 ] - squared_mahalanobis_distance( x ) / ( 2.0 * N_Input );
+    subtract_confidence_asymptote( ynormal[ 0 ], x );
 
     flipx( x, xflip );
     net( xflip, yflip );
-
-    // This was baked into training in order to ensure the network asymptotes to zero analysis confidence far away from the training data.
-    yflip[ 0 ] = yflip[ 0 ] - squared_mahalanobis_distance( xflip ) / ( 2.0 * N_Input );
+    subtract_confidence_asymptote( yflip[ 0 ], xflip );
 
     unflipy( yflip, yunflip );
 
@@ -599,7 +708,6 @@ void neuralfoil::evaluate_with_derivatives( const std::vector < double > & x,
                                             std::vector < std::vector < double > > & dyfused_dx ) const
 {
     // forward pass with symmetry logic and its derivatives
-    int N_Input = 25;
     std::vector < double > y_normal, xflip, yflip, yunflip;
     std::vector < std::vector < double > > dy_dx, dyflip_dxflip;
 
@@ -607,21 +715,15 @@ void neuralfoil::evaluate_with_derivatives( const std::vector < double > & x,
     net_with_derivatives( x, y_normal, dy_dx );
 
     // confidence asymptote derivative for normal path
-    y_normal[ 0 ] -= squared_mahalanobis_distance( x ) / ( 2.0 * N_Input );
-
-    std::vector < double > ddist_dx;
-    mahalanobis_distance_derivatives( ddist_dx, x );
-    plus_equals( dy_dx[ 0 ], ddist_dx, -1.0 / ( 2.0 * N_Input ) );
+    subtract_confidence_asymptote( y_normal[ 0 ], x );
+    add_confidence_asymptote_derivatives( dy_dx[ 0 ], x );
 
     // Flip path
     flipx( x, xflip );
     net_with_derivatives( xflip, yflip, dyflip_dxflip );
 
-    yflip[ 0 ] -= squared_mahalanobis_distance( xflip ) / ( 2.0 * N_Input );
-
-    std::vector < double > ddist_dxflip;
-    mahalanobis_distance_derivatives( ddist_dxflip, xflip );
-    plus_equals( dyflip_dxflip[ 0 ], ddist_dxflip, -1.0 / ( 2.0 * N_Input ) );
+    subtract_confidence_asymptote( yflip[ 0 ], xflip );
+    add_confidence_asymptote_derivatives( dyflip_dxflip[ 0 ], xflip );
 
     // Calculate y_fused and dy_fused / dx
     unflipy( yflip, yunflip );
@@ -691,95 +793,23 @@ void neuralfoil::inputs_derivatives( std::vector < std::vector < double > > & dx
 
 void neuralfoil::flipx( const std::vector < double > & x, std::vector < double > & xflip )
 {
-    // Initialize xflip as copy of x
-    xflip = x;
-
-    // Flip Kulfan CST coefficients
-    const int ncst = 8;
-    for ( int i = 0; i < ncst; i++ )
-    {
-        xflip[ i ] = -1.0 * x[ i + ncst ];
-        xflip[ i + ncst ] = - 1.0 * x[ i ];
-    }
-
-    xflip[ 16 ] = -1.0 * x [ 16 ];  // CST_le
-    xflip[ 18 ] = -1.0 * x [ 18 ];  // sin ( 2.0 * alpharad )
-
-    xflip[ 23 ] = x [ 24 ];  // xtr_upper / xtr_lower
-    xflip[ 24 ] = x [ 23 ];  // xtr_lower / xtr_upper
+    permute( flipx_permutation(), x, xflip );
 }
 
 void neuralfoil::flipx_derivatives( std::vector < std::vector < double > > & df_dx )
 {
-    df_dx.assign( 25, std::vector < double > ( 25, 0.0 ) );
-    for ( int i = 0; i < 8; i++ )
-    {
-        df_dx[ i ][ i + 8 ] = -1.0;
-        df_dx[ i + 8 ][ i ] = -1.0;
-    }
-    df_dx[ 16 ][ 16 ] = -1.0;
-    df_dx[ 17 ][ 17 ] = 1.0;
-    df_dx[ 18 ][ 18 ] = -1.0;
-    for ( int i = 19; i <= 22; i++ )
-    {
-        df_dx[ i ][ i ] = 1.0;
-    }
-    df_dx[ 23 ][ 24 ] = 1.0;
-    df_dx[ 24 ][ 23 ] = 1.0;
+    permutation_matrix( flipx_permutation(), df_dx );
 }
 
+// The scalar outputs alone, or all of them.
 void neuralfoil::unflipy( const std::vector < double > & y, std::vector < double > & yflip )
 {
-    yflip = y;
-
-    yflip[ 1 ] = - 1.0 * y[ 1 ];  // CL
-    yflip[ 3 ] = - 1.0 * y[ 3 ];  // CM
-    yflip[ 4 ] = y[ 5 ];  // switch Top_Xtr with Bot_Xtr
-    yflip[ 5 ] = y[ 4 ];  // switch Bot_Xtr with Top_Xtr
-
-    constexpr int isurf = 6; // Index for start of surface data.
-    constexpr int nsurf = 32; // Number of surface data points.
-
-    for ( int i = 0; i < nsurf; i++ )
-    {
-        int j = i + isurf;
-
-        // switch upper and lower Ret, H
-        yflip[ j ] = y[ j + nsurf * 3 ];
-        yflip[ j + nsurf ] = y[ j + nsurf * 4 ];
-
-        yflip[ j + nsurf * 3 ] = y[ j ];
-        yflip[ j + nsurf * 4 ] = y[ j + nsurf ];
-
-        // switch upper_bl_ue/vinf with lower_bl_ue/vinf
-        yflip[ j + nsurf * 2 ] = -1.0 * y[ j + nsurf * 5 ];
-        yflip[ j + nsurf * 5 ] = -1.0 * y[ j + nsurf * 2 ];
-    }
+    permute( unflipy_permutation(), y, yflip );
 }
 
 void neuralfoil::unflipy_derivatives( std::vector < std::vector < double > > & du_dy )
 {
-    constexpr int nsurf = 32;
-    constexpr int n_out = 6 + nsurf * 6;
-    du_dy.assign( n_out, std::vector < double > ( n_out, 0.0 ) );
-    du_dy[ 0 ][ 0 ] = 1.0;
-    du_dy[ 1 ][ 1 ] = -1.0;
-    du_dy[ 2 ][ 2 ] = 1.0;
-    du_dy[ 3 ][ 3 ] = -1.0;
-    du_dy[ 4 ][ 5 ] = 1.0;
-    du_dy[ 5 ][ 4 ] = 1.0;
-
-    constexpr int isurf = 6;
-    for ( int i = 0; i < nsurf; i++ )
-    {
-        int j = i + isurf;
-        du_dy[ j ][ j + nsurf * 3 ] = 1.0;
-        du_dy[ j + nsurf ][ j + nsurf * 4 ] = 1.0;
-        du_dy[ j + nsurf * 2 ][ j + nsurf * 5 ] = -1.0;
-        du_dy[ j + nsurf * 3 ][ j ] = 1.0;
-        du_dy[ j + nsurf * 4 ][ j + nsurf ] = 1.0;
-        du_dy[ j + nsurf * 5 ][ j + nsurf * 2 ] = -1.0;
-    }
+    permutation_matrix( unflipy_permutation(), du_dy );
 }
 
 void neuralfoil::fusey( const std::vector < double > & y, const std::vector < double > & yflip, std::vector < double > & yfuse )

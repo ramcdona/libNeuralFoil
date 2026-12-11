@@ -164,4 +164,15 @@ double quadratic_eval( double x, double x0, double y0, double y1, double x2, dou
     return a * x * x + b * x + c;
 }
 
+// y = P x over the first x.size() entries, which P maps among themselves.
+void permute( const signed_permutation & P, const std::vector < double > & x, std::vector < double > & y )
+{
+    const size_t n = x.size();
+    y.resize( n );
+    for ( size_t i = 0; i < n; i++ )
+    {
+        y[ i ] = P.sign[ i ] * x[ P.index[ i ] ];
+    }
+}
+
 } // namespace nf

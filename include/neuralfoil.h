@@ -344,6 +344,10 @@ protected:
     void mahalanobis_distance_derivatives( std::vector < double > & ddist_dx,
                                            const std::vector < double > & x ) const;
 
+    void subtract_confidence_asymptote( double & y0, const std::vector < double > & x ) const;
+
+    void add_confidence_asymptote_derivatives( std::vector < double > & dy0_dx, const std::vector < double > & x ) const;
+
     void net( std::vector < double > x, std::vector < double > & y ) const;
 
     void net_with_derivatives( std::vector < double > x,
