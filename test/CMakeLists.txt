@@ -8,15 +8,20 @@ add_executable( test
         test_cst.cpp
         test_neuralfoil.cpp
         test_matsolve.cpp
+        test_threads.cpp
         test_helpers.h
         test_cst.h
         test_neuralfoil.h
         test_matsolve.h
+        test_threads.h
         neuralfoil_public.h
 )
 
+find_package( Threads REQUIRED )
+
 target_link_libraries( test PUBLIC
         neuralfoil
+        Threads::Threads
 )
 
 get_target_property( neuralfoil_RESOURCE_DIR neuralfoil RESOURCE_DIR )

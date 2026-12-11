@@ -8,6 +8,7 @@
 #include "test_neuralfoil.h"
 #include "test_cst.h"
 #include "test_matsolve.h"
+#include "test_threads.h"
 
 
 int main()
@@ -30,6 +31,12 @@ int main()
     if ( !test_matsolve() )
     {
         printf( "Linear algebra test failed!\n" );
+        pass = false;
+    }
+
+    if ( !test_threads() )
+    {
+        printf( "Threads test failed!\n" );
         pass = false;
     }
 
