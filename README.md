@@ -137,6 +137,111 @@ int main()
 }
 ```
 
+## Derivatives
+
+libNeuralFoil evaluates exact derivatives of the model outputs with respect to its inputs.  Three kinds of method
+return them, and they differ in which derivatives they return and in what that costs.
+
+   - `evaluate_with_derivatives` returns a full Jacobian: the 6 scalar outputs (or all 198 outputs, with the boundary
+     layer distributions) with respect to all 23 inputs.
+   - `evaluate_with_derivatives_wrt` returns the derivatives of the 6 scalar outputs with respect to the inputs you
+     list.  Its cost grows with the number of inputs listed.
+   - `evaluate_with_derivatives_of` returns the derivatives of the scalar outputs you list with respect to all 23
+     inputs.  Its cost grows with the number of outputs listed.
+
+Inputs and outputs are named by `nf::neuralfoil::INPUT_INDEX` (`IN_CST_UP` to `IN_XTR_LOWER`, in the order of the
+`evaluate` arguments) and `nf::neuralfoil::OUTPUT_INDEX` (`OUT_CONFIDENCE`, `OUT_CL`, `OUT_CD`, `OUT_CM`,
+`OUT_TOP_XTR`, `OUT_BOT_XTR`).  Each method also returns the values of the scalar outputs, so no separate `evaluate`
+call is needed.
+
+### Choosing a method
+
+Use `evaluate_with_derivatives_wrt` when you want derivatives with respect to fewer inputs than the outputs you need,
+and `evaluate_with_derivatives_of` when you want derivatives of fewer outputs than the inputs you need.  Use
+`evaluate_with_derivatives` only when you want every derivative.
+
+The table gives the time of each call relative to `evaluate` of the 6 scalar outputs, with the xlarge model.  The
+forward-mode ratios are about the same for every model.  The reverse-mode ratios grow with the model: the 6 scalar
+outputs by 23 inputs cost 2.8 at xxsmall and 5.4 at xxxlarge.
+
+| Call                                                    | Returns                         | Cost |
+|---------------------------------------------------------|---------------------------------|-----:|
+| `evaluate`, 6 scalar outputs                            | values                          |  1.0 |
+| `evaluate`, all 198 outputs                             | values                          |  1.3 |
+| `evaluate_with_derivatives_wrt`, `{ IN_ALPHA }`         | 6 outputs by 1 input            |  1.4 |
+| `evaluate_with_derivatives_wrt`, `{ IN_ALPHA, IN_RE }`  | 6 outputs by 2 inputs           |  1.8 |
+| `evaluate_with_derivatives_of`, `{ OUT_CD }`            | 1 output by 23 inputs           |  2.1 |
+| `evaluate_with_derivatives_of`, 4 outputs               | 4 outputs by 23 inputs          |  3.6 |
+| `evaluate_with_derivatives`, 6 scalar outputs           | 6 outputs by 23 inputs          |  4.7 |
+| `evaluate_with_derivatives_wrt`, all 23 inputs          | 6 outputs by 23 inputs          | 10.9 |
+| `evaluate_with_derivatives`, all 198 outputs            | 198 outputs by 23 inputs        |   17 |
+
+With the xlarge model on an Apple M1, `evaluate` of the 6 scalar outputs takes 16 us.
+
+### Finding alpha for a target CL
+
+To find the angle of attack that gives a target lift coefficient, iterate Newton's method on alpha with
+`evaluate_with_derivatives_wrt` and `{ IN_ALPHA }`.  Each call returns CL and dCL/dalpha together.
+
+```
+const double CL_target = 0.5;
+double alpharad = 0.0;
+std::vector < std::vector < double > > jacobian;
+
+for ( int iter = 0; iter < 20; iter++ )
+{
+    nf.evaluate_with_derivatives_wrt( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, jacobian,
+                                      { nf::neuralfoil::IN_ALPHA },
+                                      CST_up, CST_low, CST_le, CST_te, alpharad, Re );
+
+    const double dalpha = ( CL_target - CL ) / jacobian[ nf::neuralfoil::OUT_CL ][ 0 ];
+    alpharad += dalpha;
+
+    if ( std::abs( dalpha ) < 1e-10 )
+    {
+        break;
+    }
+}
+```
+
+When Re changes with the solution too, list `{ IN_ALPHA, IN_RE }` and read dCL/dRe from column 1.  The same call
+gives the derivatives of CD and CM, in rows `OUT_CD` and `OUT_CM`.
+
+The analytic derivative is cheaper than finite differences of `evaluate` and has no step size to choose.  With the
+xlarge model, a central difference costs two value evaluations (2.0) against 1.4 for `evaluate_with_derivatives_wrt`.
+A one-sided difference, when CL at the current alpha is already known, costs one more evaluation (1.0), but its
+error is first order in the step: over -6 to 14 degrees it is 6.6e-5 per radian with a step of 1e-6 radians, against
+1.8e-8 for the central difference.
+
+### Drag gradient
+
+Once alpha is known, `evaluate_with_derivatives_of` with `{ OUT_CD }` gives CD and its derivative with respect to all
+23 inputs in one call, for example the CST weights in a shape optimization.
+
+```
+nf.evaluate_with_derivatives_of( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, jacobian,
+                                 { nf::neuralfoil::OUT_CD },
+                                 CST_up, CST_low, CST_le, CST_te, alpharad, Re );
+
+const double dCD_dalpha = jacobian[ 0 ][ nf::neuralfoil::IN_ALPHA ];
+const double dCD_dRe = jacobian[ 0 ][ nf::neuralfoil::IN_RE ];
+```
+
+This costs 2.1 value evaluations.  The full scalar Jacobian from `evaluate_with_derivatives` costs 4.7, and
+`evaluate_with_derivatives_wrt` with all 23 inputs costs 10.9.
+
+### Threads
+
+All evaluations are `const` and keep no state between calls, so one loaded `nf::neuralfoil` may be evaluated from many
+threads at once.  Each call runs on the calling thread only; libNeuralFoil starts no threads of its own.  Do not call
+`load` while another thread evaluates the same object.
+
+### SIMD
+
+The matrix products use SIMD instructions chosen when libNeuralFoil is compiled: NEON on 64-bit ARM, AVX2 with FMA
+when the compiler builds for it, SSE2 on other x86-64, and plain C++ otherwise.  Define `LNF_NO_SIMD` to use plain
+C++ everywhere.  Results from different instruction sets differ only in the last bits.
+
 ## Contact
 
 Questions about libNeuralFoil are best directed to the [OpenVSP Google Group](https://groups.google.com/g/openvsp).

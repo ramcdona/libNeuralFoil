@@ -783,6 +783,46 @@ bool test_neuralfoil()
     if ( !compare_jacobian( full_jacobian, dense_full_jacobian, fd_scale, jtol, "Full Jacobian against the dense chain rule" ) ) success = false;
 
 
+    // --- README Examples ---
+
+    // Newton iteration on alpha to a target CL.
+    const double CL_target = 0.5;
+    double alpharad = 0.0;
+    int newton_iterations = 0;
+
+    for ( int iter = 0; iter < 20; iter++ )
+    {
+        nf.evaluate_with_derivatives_wrt( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, wrt_jacobian,
+                                          { nf::neuralfoil::IN_ALPHA },
+                                          CST_up, CST_low, CST_le, CST_te, alpharad, Re );
+
+        const double dalpha = ( CL_target - CL ) / wrt_jacobian[ nf::neuralfoil::OUT_CL ][ 0 ];
+        alpharad += dalpha;
+        newton_iterations++;
+
+        if ( std::abs( dalpha ) < 1e-10 )
+        {
+            break;
+        }
+    }
+
+    nf.evaluate( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, CST_up, CST_low, CST_le, CST_te, alpharad, Re );
+
+    // The last step is below 1e-10, so CL meets its target to rounding.
+    printf( "Newton iteration to a target CL, %d iterations\n", newton_iterations );
+    if ( !compare_values( CL, CL_target, rtol, atol, "CL after the Newton iteration" ) ) success = false;
+    if ( newton_iterations >= 20 ) success = false;
+
+    // Drag gradient.
+    nf.evaluate_with_derivatives_of( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, of_jacobian,
+                                     { nf::neuralfoil::OUT_CD },
+                                     CST_up, CST_low, CST_le, CST_te, alpha * M_PI / 180.0, Re );
+
+    std::vector < std::vector < double > > fd_dCD_du = { fd_jacobian[ nf::neuralfoil::OUT_CD ] };
+
+    if ( !compare_jacobian( of_jacobian, fd_dCD_du, fd_scale, std::vector < double > ( 1, fd_tol[ nf::neuralfoil::OUT_CD ] ), "Jacobian of CD against central differences" ) ) success = false;
+
+
     printf( "\n" );
 
     return success;

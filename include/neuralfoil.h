@@ -115,6 +115,18 @@ protected:
  * moment coefficient (CM), transition locations, and boundary layer properties.
  * The neural network is trained on airfoil analysis data and uses CST parameterization
  * as input along with flow conditions.
+ *
+ * Derivatives of the outputs come in three forms.  evaluate_with_derivatives returns a full
+ * Jacobian.  evaluate_with_derivatives_wrt returns the derivatives of the scalar outputs with
+ * respect to a few listed inputs; its cost grows with the number of inputs.
+ * evaluate_with_derivatives_of returns the derivatives of a few listed scalar outputs with
+ * respect to all inputs; its cost grows with the number of outputs.  Use _wrt when fewer inputs
+ * than outputs are wanted, _of otherwise.  The costs given with each method count value
+ * evaluations of the scalar outputs with the xlarge model.
+ *
+ * All evaluations are const and keep no state between calls, so one loaded model may be
+ * evaluated from many threads at once.  Each call runs on the calling thread only.  load must
+ * not run while another thread evaluates the same object.
  */
 class neuralfoil
 {
@@ -263,7 +275,8 @@ public:
      * @brief Evaluate airfoil aerodynamics and calculate analytical derivatives with detailed boundary layer output.
      *
      * Predicts aerodynamic characteristics and boundary layer properties while simultaneously computing the
-     * analytical Jacobian matrix of all outputs with respect to all inputs using the chain rule.
+     * analytical Jacobian matrix of all outputs with respect to all inputs using the chain rule.  It carries one
+     * tangent per input forward through the network, and costs about 17 value evaluations.
      *
      * @param[out] analysis_confidence Confidence level of the analysis (0-1, higher is better)
      * @param[out] CL Lift coefficient
@@ -317,7 +330,8 @@ public:
      * @brief Evaluate airfoil aerodynamics and calculate analytical derivatives without boundary layer details.
      *
      * Predicts integral aerodynamic characteristics and computes the analytical Jacobian matrix
-     * of these scalars with respect to all inputs.
+     * of these scalars with respect to all inputs.  This is evaluate_with_derivatives_of with all
+     * six outputs, and costs about 5 value evaluations.
      *
      * @param[out] analysis_confidence Confidence level of the analysis (0-1, higher is better)
      * @param[out] CL Lift coefficient
@@ -362,7 +376,9 @@ public:
      * with the number of inputs listed and not with the number of outputs.  Only the scalar output rows of the
      * last layer are evaluated.  With no inputs listed, this is a value evaluation of the scalar outputs.
      *
-     * For a Newton iteration on alpha to reach a target CL, list { IN_ALPHA, IN_RE }.
+     * One input costs about 1.4 value evaluations, two about 1.8, and each further input about 0.4 more.
+     * For a Newton iteration on alpha to reach a target CL, list { IN_ALPHA }; add IN_RE when Re also
+     * changes during the iteration.
      *
      * @param[out] analysis_confidence Confidence level of the analysis (0-1, higher is better)
      * @param[out] CL Lift coefficient
@@ -408,6 +424,9 @@ public:
      * Reverse mode.  Each listed output carries an adjoint back through the network after the value pass, so the
      * cost grows with the number of outputs listed and not with the number of inputs.  Only the scalar output rows
      * of the last layer are evaluated.
+     *
+     * One output costs about 2.1 value evaluations, and each further output about 0.5 more.  For the gradient
+     * of CD with respect to every input, list { OUT_CD }.
      *
      * @param[out] analysis_confidence Confidence level of the analysis (0-1, higher is better)
      * @param[out] CL Lift coefficient
