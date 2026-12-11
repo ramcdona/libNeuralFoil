@@ -20,11 +20,10 @@ int main()
         printf( "Neuralfoil test failed!\n" );
     }
 
-    pass = test_cst();
-
-    if ( !pass )
+    if ( !test_cst() )
     {
         printf( "CST test failed!\n" );
+        pass = false;
     }
 
     // test_cst_converge();
