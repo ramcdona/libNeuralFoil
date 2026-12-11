@@ -429,28 +429,15 @@ void neuralfoil::evaluate_with_derivatives( double & analysis_confidence,
         return;
     }
 
-    std::vector < double > x_net;
-    inputs( x_net, CST_up, CST_low, CST_le, CST_te, alpharad, Re, n_crit, xtr_upper, xtr_lower );
+    // Reverse mode, one adjoint per output, costs less than forward mode with one tangent per input.
+    std::vector < int > of( NUM_SCALAR_OUTPUTS );
+    for ( int i = 0; i < NUM_SCALAR_OUTPUTS; i++ )
+    {
+        of[ i ] = i;
+    }
 
-    // Neural Net Derivative (dy/dx)
-    std::vector < double > y_net;
-    std::vector < std::vector < double > > dy_dx;
-    evaluate_with_derivatives( x_net, y_net, dy_dx );
-
-    unpacky( y_net, analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr );
-
-    // Inputs Derivative (dx/du)
-    std::vector < std::vector < double > > dx_du;
-    inputs_derivatives( dx_du, alpharad, Re );
-
-    // 3. Unpacky Derivative (dyf/dy)
-    std::vector < std::vector < double > > dyf_dy;
-    unpacky_derivatives( dyf_dy, y_net );
-
-    // 4. Chain: dy/du = (dyf/dy) * (dy/dx) * (dx/du)
-    std::vector < std::vector < double > > dyf_dx;
-    multiply( dyf_dy, dy_dx, dyf_dx );
-    multiply( dyf_dx, dx_du, jacobian );
+    evaluate_with_derivatives_of( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, jacobian, of,
+                                  CST_up, CST_low, CST_le, CST_te, alpharad, Re, n_crit, xtr_upper, xtr_lower );
 }
 
 void neuralfoil::evaluate_with_derivatives_wrt( double & analysis_confidence,
