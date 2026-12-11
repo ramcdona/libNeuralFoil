@@ -841,10 +841,10 @@ void neuralfoil::unpacky( const std::vector < double > & y, const double Re,
         upper_bl_ue_over_vinf[ i ] = y[ j + nsurf * 2 ];
         lower_bl_ue_over_vinf[ i ] = y[ j + nsurf * 5 ];
 
-        upper_theta[ i ] = ( pow( 10.0, y[ j ] ) - 0.1 ) / ( abs( upper_bl_ue_over_vinf[ i ] ) * Re );
+        upper_theta[ i ] = ( pow( 10.0, y[ j ] ) - 0.1 ) / ( std::abs( upper_bl_ue_over_vinf[ i ] ) * Re );
         upper_H[ i ] = 2.6 * exp( y[ j + nsurf ] );
 
-        lower_theta[ i ] = ( pow( 10.0, y[ j + nsurf * 3 ] ) - 0.1 ) / ( abs( lower_bl_ue_over_vinf[ i ] ) * Re );
+        lower_theta[ i ] = ( pow( 10.0, y[ j + nsurf * 3 ] ) - 0.1 ) / ( std::abs( lower_bl_ue_over_vinf[ i ] ) * Re );
         lower_H[ i ] = 2.6 * exp( y[ j + nsurf * 4 ] );
     }
 }
@@ -918,13 +918,13 @@ void neuralfoil::unpacky_derivatives( std::vector < std::vector < double > > & d
 
         // upper_theta[i] = (pow(10, y[j]) - 0.1) / (abs(ue_u) * Re)
         double term_u = pow( 10.0, y_net[ j ] );
-        dyf_dy[ row_theta_u ][ j ] = ( log( 10.0 ) * term_u ) / ( abs( ue_u ) * Re );
-        dyf_dy[ row_theta_u ][ j + nsurf * 2 ] = - ( term_u - 0.1 ) / ( ue_u * abs( ue_u ) * Re );
+        dyf_dy[ row_theta_u ][ j ] = ( log( 10.0 ) * term_u ) / ( std::abs( ue_u ) * Re );
+        dyf_dy[ row_theta_u ][ j + nsurf * 2 ] = - ( term_u - 0.1 ) / ( ue_u * std::abs( ue_u ) * Re );
 
         // lower_theta[i] = (pow(10, y[j + nsurf * 3]) - 0.1) / (abs(ue_l) * Re)
         double term_l = pow( 10.0, y_net[ j + nsurf * 3 ] );
-        dyf_dy[ row_theta_l ][ j + nsurf * 3 ] = ( log( 10.0 ) * term_l ) / ( abs( ue_l ) * Re );
-        dyf_dy[ row_theta_l ][ j + nsurf * 5 ] = - ( term_l - 0.1 ) / ( ue_l * abs( ue_l ) * Re );
+        dyf_dy[ row_theta_l ][ j + nsurf * 3 ] = ( log( 10.0 ) * term_l ) / ( std::abs( ue_l ) * Re );
+        dyf_dy[ row_theta_l ][ j + nsurf * 5 ] = - ( term_l - 0.1 ) / ( ue_l * std::abs( ue_l ) * Re );
 
         // upper_H[i] = 2.6 * exp(y[j + nsurf])
         dyf_dy[ row_H_u ][ j + nsurf ] = 2.6 * exp( y_net[ j + nsurf ] );
