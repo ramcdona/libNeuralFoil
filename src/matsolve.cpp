@@ -255,4 +255,192 @@ void plus_equals( std::vector < double > & v, const std::vector < double > & u, 
     }
 }
 
+namespace
+{
+
+// Z = W * X for M columns.  R rows of W at a time give R * M independent sums.  Each sum runs over j in order.
+template < int M, int R >
+void multiply_columns_block( const std::vector < std::vector < double > > & W,
+                             const int nrows,
+                             const double * X,
+                             double * Z )
+{
+    const int ncols = static_cast < int >( W[ 0 ].size() );
+
+    int i = 0;
+    for ( ; i + R <= nrows; i += R )
+    {
+        const double * w[ R ];
+        for ( int r = 0; r < R; r++ )
+        {
+            w[ r ] = W[ i + r ].data();
+        }
+
+        double acc[ R ][ M ] = {};
+        for ( int j = 0; j < ncols; j++ )
+        {
+            for ( int c = 0; c < M; c++ )
+            {
+                const double x = X[ c * ncols + j ];
+                for ( int r = 0; r < R; r++ )
+                {
+                    acc[ r ][ c ] += w[ r ][ j ] * x;
+                }
+            }
+        }
+
+        for ( int r = 0; r < R; r++ )
+        {
+            for ( int c = 0; c < M; c++ )
+            {
+                Z[ c * nrows + i + r ] = acc[ r ][ c ];
+            }
+        }
+    }
+
+    for ( ; i < nrows; i++ )
+    {
+        const double * w = W[ i ].data();
+        double acc[ M ] = {};
+        for ( int j = 0; j < ncols; j++ )
+        {
+            for ( int c = 0; c < M; c++ )
+            {
+                acc[ c ] += w[ j ] * X[ c * ncols + j ];
+            }
+        }
+        for ( int c = 0; c < M; c++ )
+        {
+            Z[ c * nrows + i ] = acc[ c ];
+        }
+    }
+}
+
+// G = W^T * H for M columns.  A sum of rows of W, L columns of W at a time, gives L * M independent sums.  Each
+// sum runs over i in order.
+template < int M, int L >
+void multiply_transpose_columns_block( const std::vector < std::vector < double > > & W,
+                                       const int nrows,
+                                       const double * H,
+                                       double * G )
+{
+    const int ncols = static_cast < int >( W[ 0 ].size() );
+
+    int j = 0;
+    for ( ; j + L <= ncols; j += L )
+    {
+        double acc[ M ][ L ] = {};
+        for ( int i = 0; i < nrows; i++ )
+        {
+            const double * w = W[ i ].data() + j;
+            for ( int c = 0; c < M; c++ )
+            {
+                const double h = H[ c * nrows + i ];
+                for ( int l = 0; l < L; l++ )
+                {
+                    acc[ c ][ l ] += w[ l ] * h;
+                }
+            }
+        }
+        for ( int c = 0; c < M; c++ )
+        {
+            for ( int l = 0; l < L; l++ )
+            {
+                G[ c * ncols + j + l ] = acc[ c ][ l ];
+            }
+        }
+    }
+
+    for ( ; j < ncols; j++ )
+    {
+        double acc[ M ] = {};
+        for ( int i = 0; i < nrows; i++ )
+        {
+            const double w = W[ i ][ j ];
+            for ( int c = 0; c < M; c++ )
+            {
+                acc[ c ] += w * H[ c * nrows + i ];
+            }
+        }
+        for ( int c = 0; c < M; c++ )
+        {
+            G[ c * ncols + j ] = acc[ c ];
+        }
+    }
+}
+
+} // namespace
+
+// The block shapes keep 8 to 18 sums in registers.
+void multiply_columns_scalar( const std::vector < std::vector < double > > & W,
+                              const int nrows,
+                              const double * X,
+                              const int m,
+                              double * Z )
+{
+    const int ncols = static_cast < int >( W[ 0 ].size() );
+
+    for ( int c0 = 0; c0 < m; c0 += 8 )
+    {
+        const double * x = X + c0 * ncols;
+        double * z = Z + c0 * nrows;
+        switch ( std::min( 8, m - c0 ) )
+        {
+            case 1: multiply_columns_block < 1, 8 >( W, nrows, x, z ); break;
+            case 2: multiply_columns_block < 2, 8 >( W, nrows, x, z ); break;
+            case 3: multiply_columns_block < 3, 4 >( W, nrows, x, z ); break;
+            case 4: multiply_columns_block < 4, 4 >( W, nrows, x, z ); break;
+            case 5: multiply_columns_block < 5, 3 >( W, nrows, x, z ); break;
+            case 6: multiply_columns_block < 6, 3 >( W, nrows, x, z ); break;
+            case 7: multiply_columns_block < 7, 2 >( W, nrows, x, z ); break;
+            default: multiply_columns_block < 8, 2 >( W, nrows, x, z ); break;
+        }
+    }
+}
+
+// The block shapes keep 12 to 16 sums in registers.
+void multiply_transpose_columns_scalar( const std::vector < std::vector < double > > & W,
+                                        const int nrows,
+                                        const double * H,
+                                        const int m,
+                                        double * G )
+{
+    const int ncols = static_cast < int >( W[ 0 ].size() );
+
+    for ( int c0 = 0; c0 < m; c0 += 8 )
+    {
+        const double * h = H + c0 * nrows;
+        double * g = G + c0 * ncols;
+        switch ( std::min( 8, m - c0 ) )
+        {
+            case 1: multiply_transpose_columns_block < 1, 16 >( W, nrows, h, g ); break;
+            case 2: multiply_transpose_columns_block < 2, 8 >( W, nrows, h, g ); break;
+            case 3: multiply_transpose_columns_block < 3, 4 >( W, nrows, h, g ); break;
+            case 4: multiply_transpose_columns_block < 4, 4 >( W, nrows, h, g ); break;
+            case 5: multiply_transpose_columns_block < 5, 2 >( W, nrows, h, g ); break;
+            case 6: multiply_transpose_columns_block < 6, 2 >( W, nrows, h, g ); break;
+            case 7: multiply_transpose_columns_block < 7, 2 >( W, nrows, h, g ); break;
+            default: multiply_transpose_columns_block < 8, 2 >( W, nrows, h, g ); break;
+        }
+    }
+}
+
+void multiply_columns( const std::vector < std::vector < double > > & W,
+                       const int nrows,
+                       const double * X,
+                       const int m,
+                       double * Z )
+{
+    multiply_columns_scalar( W, nrows, X, m, Z );
+}
+
+void multiply_transpose_columns( const std::vector < std::vector < double > > & W,
+                                 const int nrows,
+                                 const double * H,
+                                 const int m,
+                                 double * G )
+{
+    multiply_transpose_columns_scalar( W, nrows, H, m, G );
+}
+
 } // namespace nf

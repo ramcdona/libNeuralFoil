@@ -7,9 +7,11 @@ add_executable( test
         test_helpers.cpp
         test_cst.cpp
         test_neuralfoil.cpp
+        test_matsolve.cpp
         test_helpers.h
         test_cst.h
         test_neuralfoil.h
+        test_matsolve.h
         neuralfoil_public.h
 )
 

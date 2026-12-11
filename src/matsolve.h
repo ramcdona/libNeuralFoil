@@ -37,5 +37,19 @@ void multiply( const std::vector < std::vector < double > > & A, const std::vect
 
 void plus_equals( std::vector < double > & v, const std::vector < double > & u, double s );
 
+// Products of a row-major weight matrix W with a block of m column vectors.  Each column is contiguous: column c of
+// X is X[ c * ncols ... c * ncols + ncols - 1 ], where ncols is the length of a row of W.  Only the first nrows rows
+// of W take part.  Each row of W is read once for up to 8 columns.
+
+// Z = W * X, Z[ c * nrows + i ].
+void multiply_columns( const std::vector < std::vector < double > > & W, int nrows, const double * X, int m, double * Z );
+
+// G = W^T * H, H[ c * nrows + i ] and G[ c * ncols + j ].
+void multiply_transpose_columns( const std::vector < std::vector < double > > & W, int nrows, const double * H, int m, double * G );
+
+// Scalar versions of the above.
+void multiply_columns_scalar( const std::vector < std::vector < double > > & W, int nrows, const double * X, int m, double * Z );
+void multiply_transpose_columns_scalar( const std::vector < std::vector < double > > & W, int nrows, const double * H, int m, double * G );
+
 } // namespace nf
 #endif //MATSOLVE_H
