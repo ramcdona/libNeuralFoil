@@ -1,0 +1,50 @@
+# Build libNeuralFoil and run its test program on Linux, macOS and Windows, with gcc, clang and MSVC, for each SIMD
+# instruction set it can use.
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86-64 gcc, os: ubuntu-24.04, cc: gcc, cxx: g++ }
+          - { name: Linux x86-64 gcc 11, os: ubuntu-22.04, cc: gcc-11, cxx: g++-11 }
+          - { name: Linux x86-64 clang, os: ubuntu-24.04, cc: clang, cxx: clang++ }
+          - { name: Linux x86-64 gcc AVX2, os: ubuntu-24.04, cc: gcc, cxx: g++, cxxflags: "-mavx2 -mfma" }
+          - { name: Linux x86-64 gcc no SIMD, os: ubuntu-24.04, cc: gcc, cxx: g++, cxxflags: "-DLNF_NO_SIMD" }
+          - { name: Linux ARM64 gcc, os: ubuntu-24.04-arm, cc: gcc, cxx: g++ }
+          - { name: macOS ARM64 clang, os: macos-latest }
+          - { name: macOS x86-64 clang, os: macos-15-intel }
+          - { name: Windows x86-64 MSVC, os: windows-latest }
+          - { name: Windows x86-64 MSVC AVX2, os: windows-latest, cxxflags: "/arch:AVX2" }
+          - { name: Windows ARM64 MSVC, os: windows-11-arm }
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        run: |
+          if [ -n "${{ matrix.cc }}" ]; then export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}; fi
+          export CXXFLAGS="${{ matrix.cxxflags }}"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLNF_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      # The test program reads the model files copied beside it, in build/test.  MSVC puts it in build/test/Release.
+      - name: Test
+        working-directory: build/test
+        run: |
+          if [ -x Release/test.exe ]; then ./Release/test.exe; else ./test; fi
