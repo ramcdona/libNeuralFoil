@@ -409,6 +409,7 @@ protected:
                                      const std::vector < double > & y_net );
 
     static void unpacky_derivatives( std::vector < std::vector < double > > & dyf_dy,
+                                     std::vector < double > & dyf_dRe,
                                      const std::vector < double > & y_net,
                                      double Re );
 

@@ -256,11 +256,18 @@ void neuralfoil::evaluate_with_derivatives( double & analysis_confidence,
     inputs_derivatives( dx_du, alpharad, Re );
 
     std::vector < std::vector < double > > dyf_dy;
-    unpacky_derivatives( dyf_dy, y_net, Re );
+    std::vector < double > dyf_dRe;
+    unpacky_derivatives( dyf_dy, dyf_dRe, y_net, Re );
 
     std::vector < std::vector < double > > dyf_dx;
     multiply( dyf_dy, dy_dx, dyf_dx );
     multiply( dyf_dx, dx_du, jacobian );
+
+    // unpacky also depends on Re directly.
+    for ( size_t i = 0; i < jacobian.size(); i++ )
+    {
+        jacobian[ i ][ 19 ] += dyf_dRe[ i ];
+    }
 }
 
 void neuralfoil::evaluate( double & analysis_confidence,
@@ -878,7 +885,9 @@ void neuralfoil::unpacky_derivatives( std::vector < std::vector < double > > & d
     dyf_dy[ 5 ][ 5 ] = 1.0;
 }
 
+// dyf_dRe is the derivative with respect to the Re argument of unpacky, holding y_net fixed.
 void neuralfoil::unpacky_derivatives( std::vector < std::vector < double > > & dyf_dy,
+                                      std::vector < double > & dyf_dRe,
                                       const std::vector < double > & y_net,
                                       const double Re )
 {
@@ -886,6 +895,7 @@ void neuralfoil::unpacky_derivatives( std::vector < std::vector < double > > & d
     // Number of scalar outputs (6) + detailed BL outputs (nsurf*6)
     constexpr int nsurf = 32;
     dyf_dy.assign( 6 + nsurf * 6, std::vector < double > ( n_out, 0.0 ) );
+    dyf_dRe.assign( 6 + nsurf * 6, 0.0 );
 
     // Scalar outputs
     dyf_dy[ 0 ][ 0 ] = 1.0;
@@ -920,11 +930,13 @@ void neuralfoil::unpacky_derivatives( std::vector < std::vector < double > > & d
         double term_u = pow( 10.0, y_net[ j ] );
         dyf_dy[ row_theta_u ][ j ] = ( log( 10.0 ) * term_u ) / ( std::abs( ue_u ) * Re );
         dyf_dy[ row_theta_u ][ j + nsurf * 2 ] = - ( term_u - 0.1 ) / ( ue_u * std::abs( ue_u ) * Re );
+        dyf_dRe[ row_theta_u ] = - ( ( term_u - 0.1 ) / ( std::abs( ue_u ) * Re ) ) / Re;
 
         // lower_theta[i] = (pow(10, y[j + nsurf * 3]) - 0.1) / (abs(ue_l) * Re)
         double term_l = pow( 10.0, y_net[ j + nsurf * 3 ] );
         dyf_dy[ row_theta_l ][ j + nsurf * 3 ] = ( log( 10.0 ) * term_l ) / ( std::abs( ue_l ) * Re );
         dyf_dy[ row_theta_l ][ j + nsurf * 5 ] = - ( term_l - 0.1 ) / ( ue_l * std::abs( ue_l ) * Re );
+        dyf_dRe[ row_theta_l ] = - ( ( term_l - 0.1 ) / ( std::abs( ue_l ) * Re ) ) / Re;
 
         // upper_H[i] = 2.6 * exp(y[j + nsurf])
         dyf_dy[ row_H_u ][ j + nsurf ] = 2.6 * exp( y_net[ j + nsurf ] );
