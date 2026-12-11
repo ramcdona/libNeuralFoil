@@ -719,21 +719,10 @@ void neuralfoil::net_with_derivatives( std::vector < double > x,
 
 void neuralfoil::evaluate( const std::vector < double > & x, std::vector < double > & y ) const
 {
-    std::vector < double > ynormal;
-    std::vector < double > xflip;
-    std::vector < double > yflip;
-    std::vector < double > yunflip;
-
-    net( x, ynormal );
-    subtract_confidence_asymptote( ynormal[ 0 ], x );
-
-    flipx( x, xflip );
-    net( xflip, yflip );
-    subtract_confidence_asymptote( yflip[ 0 ], xflip );
-
-    unflipy( yflip, yunflip );
-
-    fusey( ynormal, yunflip, y );
+    // All rows of the last layer, with no tangents.
+    const int nout = static_cast < int >( m_Biases.back().size() );
+    std::vector < std::vector < double > > ydot;
+    evaluate_with_tangents( x, std::vector < std::vector < double > > (), nout, y, ydot );
 }
 
 void neuralfoil::evaluate_with_derivatives( const std::vector < double > & x,
