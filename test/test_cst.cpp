@@ -8,6 +8,7 @@
 #include "test_helpers.h"
 #include "test_cst.h"
 
+#include <cfloat>
 #include <cstdio>
 #include <vector>
 
@@ -382,8 +383,8 @@ bool test_cst()
             xtmp[ i ] = raw_coords[ i ][ 0 ];
             ytmp[ i ] = raw_coords[ i ][ 1 ];
         }
-        compare( xtmp, naca4412xref );
-        compare( ytmp, naca4412yref );
+        if ( !compare( xtmp, naca4412xref ) ) success = false;
+        if ( !compare( ytmp, naca4412yref ) ) success = false;
     }
 
     nf::AirfoilNormalizer normaf;
@@ -421,11 +422,14 @@ bool test_cst()
     nf::KulfanCST cst;
     cst.fit_kulfan( coords, n_weights_per_side );
 
+    // The fit solves the normal equations, whose matrix has condition number 1.26e6 here.  Rounding the matrix
+    // by DBL_EPSILON / 2 moves the 18 weights, of norm 0.747, by up to 1.26e6 * DBL_EPSILON / 2 * 0.747 = 1.0e-10.
+    const double fit_tol = 1.26e6 * 0.5 * DBL_EPSILON * 0.747;
     printf( "CST Weights\n" );
-    if ( !compare( cst.m_Lower_Weights, lowweightsref ) ) success = false;
-    if ( !compare( cst.m_Upper_Weights, upweightsref ) ) success = false;
-    if ( !compare( cst.m_LE_Weight, leweightref ) ) success = false;
-    if ( !compare( cst.m_TE_Thickness, tethickref ) ) success = false;
+    if ( !compare_values( cst.m_Lower_Weights, lowweightsref, 0.0, fit_tol, "Lower weights" ) ) success = false;
+    if ( !compare_values( cst.m_Upper_Weights, upweightsref, 0.0, fit_tol, "Upper weights" ) ) success = false;
+    if ( !compare_values( cst.m_LE_Weight, leweightref, 0.0, fit_tol, "LE weight" ) ) success = false;
+    if ( !compare_values( cst.m_TE_Thickness, tethickref, 0.0, fit_tol, "TE thickness" ) ) success = false;
 
     // Reconstruct
     std::vector < std::vector < double > > raw;

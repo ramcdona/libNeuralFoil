@@ -55,7 +55,7 @@ bool compare( const std::vector < double > & x, const std::vector < double > & x
 
         if ( print )
         {
-            printf( "%ld %g %g %g\n", i, xref[i], x[i], err );
+            printf( "%zu %g %g %g\n", i, xref[i], x[i], err );
         }
     }
 
@@ -115,6 +115,254 @@ bool compare( const std::vector<std::vector<double>> &X, const std::vector<std::
 
     printf( "maxabserr: %g\n", maxabserr );
     return success;
+}
+
+// Passes when every |x - xref| <= atol + rtol * |xref|.  atol only matters for entries near zero.
+bool compare_values( const std::vector < double > & x, const std::vector < double > & xref, double rtol, double atol, const char * name )
+{
+    if ( x.size() != xref.size() )
+    {
+        printf( "%s: size mismatch %zu vs %zu\n", name, x.size(), xref.size() );
+        return false;
+    }
+
+    // The worst entry has the largest error over its tolerance.
+    size_t iworst = 0;
+    double ratio_worst = 0.0;
+    double relerr_max = 0.0;
+    for ( size_t i = 0; i < xref.size(); i++ )
+    {
+        const double err = std::abs( x[ i ] - xref[ i ] );
+        const double tol = atol + rtol * std::abs( xref[ i ] );
+
+        // An entry that is not finite fails.
+        double ratio = 0.0;
+        if ( !std::isfinite( x[ i ] ) || !std::isfinite( xref[ i ] ) )
+        {
+            ratio = HUGE_VAL;
+        }
+        else if ( err > 0.0 )
+        {
+            ratio = err / tol;
+        }
+        if ( ratio > ratio_worst )
+        {
+            ratio_worst = ratio;
+            iworst = i;
+        }
+
+        if ( xref[ i ] != 0.0 && err / std::abs( xref[ i ] ) > relerr_max )
+        {
+            relerr_max = err / std::abs( xref[ i ] );
+        }
+    }
+
+    bool success = true;
+    const char * result = "";
+    if ( ratio_worst > 1.0 )
+    {
+        success = false;
+        result = "  FAIL";
+    }
+
+    if ( xref.empty() )
+    {
+        printf( "%s: empty\n", name );
+    }
+    else
+    {
+        printf( "%s: rtol %.1e atol %.1e; max relerr %.2e; worst [%zu] %.17g vs %.17g, err %.2e, %.3f of its tol%s\n",
+                name, rtol, atol, relerr_max, iworst, x[ iworst ], xref[ iworst ],
+                std::abs( x[ iworst ] - xref[ iworst ] ), ratio_worst, result );
+    }
+
+    return success;
+}
+
+bool compare_values( const double x, const double xref, double rtol, double atol, const char * name )
+{
+    return compare_values( std::vector < double > { x }, std::vector < double > { xref }, rtol, atol, name );
+}
+
+// Compares J with Jref after scaling column j by scale[ j ], each row relative to its largest scaled entry of
+// Jref.  A row of Jref that is all zero is compared absolutely.  Row i passes when its largest error is at
+// most rowtol[ i ].
+bool compare_jacobian( const std::vector < std::vector < double > > & J,
+                       const std::vector < std::vector < double > > & Jref,
+                       const std::vector < double > & scale,
+                       const std::vector < double > & rowtol,
+                       const char * name )
+{
+    if ( J.size() != Jref.size() || rowtol.size() != Jref.size() )
+    {
+        printf( "%s: row count mismatch %zu vs %zu\n", name, J.size(), Jref.size() );
+        return false;
+    }
+
+    size_t iworst = 0;
+    size_t jworst = 0;
+    double err_worst = 0.0;
+    double ratio_worst = 0.0;
+    double err_max = 0.0;
+    double tol_max = 0.0;
+
+    for ( size_t i = 0; i < Jref.size(); i++ )
+    {
+        if ( J[ i ].size() != scale.size() || Jref[ i ].size() != scale.size() )
+        {
+            printf( "%s: column count mismatch in row %zu\n", name, i );
+            return false;
+        }
+
+        double rowmax = 0.0;
+        for ( size_t j = 0; j < scale.size(); j++ )
+        {
+            const double s = std::abs( scale[ j ] * Jref[ i ][ j ] );
+            if ( s > rowmax )
+            {
+                rowmax = s;
+            }
+        }
+        if ( rowmax == 0.0 )
+        {
+            rowmax = 1.0;
+        }
+
+        if ( rowtol[ i ] > tol_max )
+        {
+            tol_max = rowtol[ i ];
+        }
+
+        for ( size_t j = 0; j < scale.size(); j++ )
+        {
+            const double err = std::abs( scale[ j ] * ( J[ i ][ j ] - Jref[ i ][ j ] ) ) / rowmax;
+
+            // An entry, a row scale or a tolerance that is not finite fails.
+            double ratio = 0.0;
+            if ( !std::isfinite( J[ i ][ j ] ) || !std::isfinite( Jref[ i ][ j ] ) || !std::isfinite( rowmax ) ||
+                 !std::isfinite( rowtol[ i ] ) )
+            {
+                ratio = HUGE_VAL;
+            }
+            else if ( err > 0.0 )
+            {
+                ratio = err / rowtol[ i ];
+            }
+            if ( ratio > ratio_worst )
+            {
+                ratio_worst = ratio;
+                err_worst = err;
+                iworst = i;
+                jworst = j;
+            }
+            if ( err > err_max )
+            {
+                err_max = err;
+            }
+        }
+    }
+
+    bool success = true;
+    const char * result = "";
+    if ( ratio_worst > 1.0 )
+    {
+        success = false;
+        result = "  FAIL";
+    }
+
+    printf( "%s: max err %.2e, max tol %.2e; worst (%zu,%zu) err %.2e tol %.2e, %.3f of its tol%s\n",
+            name, err_max, tol_max, iworst, jworst, err_worst, rowtol[ iworst ], ratio_worst, result );
+
+    return success;
+}
+
+bool compare_jacobian( const std::vector < std::vector < double > > & J,
+                       const std::vector < std::vector < double > > & Jref,
+                       const std::vector < double > & scale,
+                       double tol,
+                       const char * name )
+{
+    return compare_jacobian( J, Jref, scale, std::vector < double > ( Jref.size(), tol ), name );
+}
+
+// Central differences of f with the step delta * scale[ j ] in input j.  rowtol returns the error estimate of
+// each row, relative to its largest scaled entry as compare_jacobian measures it.  The truncation error of a
+// central difference is h^2 f''' / 6; the change from step h to step 2 h is 3 times that.  The rounding error
+// is e / h, where f is accurate to e = atol[ i ] + rtol * |f[ i ]|.
+void central_differences( const std::function < void ( const std::vector < double > &, std::vector < double > & ) > & f,
+                          const std::vector < double > & u,
+                          const std::vector < double > & scale,
+                          double delta,
+                          double rtol,
+                          const std::vector < double > & atol,
+                          std::vector < std::vector < double > > & J,
+                          std::vector < double > & rowtol )
+{
+    const size_t n = u.size();
+
+    std::vector < double > y0;
+    f( u, y0 );
+    const size_t nout = y0.size();
+
+    J.assign( nout, std::vector < double > ( n, 0.0 ) );
+    std::vector < std::vector < double > > J2( nout, std::vector < double > ( n, 0.0 ) );
+
+    std::vector < double > up;
+    std::vector < double > um;
+    std::vector < double > yp;
+    std::vector < double > ym;
+    for ( size_t j = 0; j < n; j++ )
+    {
+        for ( int k = 1; k <= 2; k++ )
+        {
+            up = u;
+            um = u;
+            up[ j ] += k * delta * scale[ j ];
+            um[ j ] -= k * delta * scale[ j ];
+            f( up, yp );
+            f( um, ym );
+
+            for ( size_t i = 0; i < nout; i++ )
+            {
+                const double d = ( yp[ i ] - ym[ i ] ) / ( up[ j ] - um[ j ] );
+                if ( k == 1 )
+                {
+                    J[ i ][ j ] = d;
+                }
+                else
+                {
+                    J2[ i ][ j ] = d;
+                }
+            }
+        }
+    }
+
+    rowtol.assign( nout, 0.0 );
+    for ( size_t i = 0; i < nout; i++ )
+    {
+        double rowmax = 0.0;
+        double est = 0.0;
+        for ( size_t j = 0; j < n; j++ )
+        {
+            const double s = std::abs( scale[ j ] * J[ i ][ j ] );
+            if ( s > rowmax )
+            {
+                rowmax = s;
+            }
+            const double e = std::abs( scale[ j ] * ( J2[ i ][ j ] - J[ i ][ j ] ) );
+            if ( e > est )
+            {
+                est = e;
+            }
+        }
+        est += ( atol[ i ] + rtol * std::abs( y0[ i ] ) ) / delta;
+
+        if ( rowmax == 0.0 )
+        {
+            rowmax = 1.0;
+        }
+        rowtol[ i ] = est / rowmax;
+    }
 }
 
 std::vector < std::vector < double > > generate_NACA4( double m, double p, double t, int n_points, bool cluster )

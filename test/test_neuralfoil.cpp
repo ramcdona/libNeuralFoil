@@ -4,6 +4,7 @@
 //
 
 #include <cstdio>
+#include <functional>
 
 #include "test_neuralfoil.h"
 
@@ -17,6 +18,13 @@ bool test_neuralfoil()
 
     bool success = true;
     double maxabserr = 0;
+
+    // Values against the Python reference, |x - xref| <= atol + rtol * |xref|.  Some references have 15
+    // significant digits, rounded to 5e-15 relative; rtol is 4 times that.  The network outputs and the outputs
+    // linear in them (ue and the scalars) round to 4.5e-15 absolute in entries near zero; atol is twice that.
+    // The inputs, theta and H use no atol.
+    const double rtol = 2e-14;
+    const double atol = 1e-14;
 
     std::vector < double > xref = {
         0.18109497123192536, 0.2126841855378795, 0.28098503347171055,
@@ -426,6 +434,8 @@ bool test_neuralfoil()
     double xtr_upper = 1.0;
     double xtr_lower = 1.0;
 
+    const std::vector < double > scalarref = { analysis_confidenceref, CLref, CDref, CMref, Top_Xtrref, Bot_Xtrref };
+
     std::vector < double > x;
 
     nf.inputs( x, CST_up, CST_low, CST_le,
@@ -433,12 +443,12 @@ bool test_neuralfoil()
                Re, n_crit, xtr_upper,
                xtr_lower );
 
-    if ( !compare( x, xref ) ) success = false;
+    if ( !compare_values( x, xref, rtol, 0.0, "x" ) ) success = false;
 
     std::vector < double > y;
     nf.net( x, y );
 
-    if ( !compare( y, yref ) ) success = false;
+    if ( !compare_values( y, yref, rtol, atol, "y" ) ) success = false;
 
 
     int N_Input = 25;
@@ -451,12 +461,12 @@ bool test_neuralfoil()
     nf.flipx( x, xflip );
 
 
-    if ( !compare( xflip, xrefflip ) ) success = false;
+    if ( !compare_values( xflip, xrefflip, rtol, 0.0, "xflip" ) ) success = false;
 
     std::vector < double > yflip;
     nf.net( xflip, yflip );
 
-    if ( !compare( yflip, yrefflip ) ) success = false;
+    if ( !compare_values( yflip, yrefflip, rtol, atol, "yflip" ) ) success = false;
 
     // This was baked into training in order to ensure the network asymptotes to zero analysis confidence far away from the training data.
     yflip[ 0 ] = yflip[ 0 ] - nf.squared_mahalanobis_distance( xflip ) / ( 2.0 * N_Input );
@@ -465,12 +475,12 @@ bool test_neuralfoil()
 
     nf.unflipy( yflip, yunflip );
 
-    if ( !compare( yunflip, yrefunflip ) ) success = false;
+    if ( !compare_values( yunflip, yrefunflip, rtol, atol, "yunflip" ) ) success = false;
 
     std::vector < double > yfuse;
     nf.fusey( y, yunflip, yfuse );
 
-    if ( !compare( yfuse, yreffuse ) ) success = false;
+    if ( !compare_values( yfuse, yreffuse, rtol, atol, "yfuse" ) ) success = false;
 
 
     double analysis_confidence;
@@ -500,26 +510,21 @@ bool test_neuralfoil()
                upper_H,
                lower_H );
 
-    if ( !compare( analysis_confidence, analysis_confidenceref ) ) success = false;
-    if ( !compare( CL, CLref ) ) success = false;
-    if ( !compare( CD, CDref ) ) success = false;
-    if ( !compare( CM, CMref ) ) success = false;
-    if ( !compare( Top_Xtr, Top_Xtrref ) ) success = false;
-    if ( !compare( Bot_Xtr, Bot_Xtrref ) ) success = false;
+    if ( !compare_values( { analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr }, scalarref, rtol, atol, "Scalar outputs of unpacky" ) ) success = false;
 
 
-    if ( !compare( upper_bl_ue_over_vinf, upper_bl_ue_over_vinfref ) ) success = false;
-    if ( !compare( lower_bl_ue_over_vinf, lower_bl_ue_over_vinfref ) ) success = false;
-    if ( !compare( upper_theta, upper_thetaref ) ) success = false;
-    if ( !compare( lower_theta, lower_thetaref ) ) success = false;
-    if ( !compare( upper_H, upper_Href ) ) success = false;
-    if ( !compare( lower_H, lower_Href ) ) success = false;
+    if ( !compare_values( upper_bl_ue_over_vinf, upper_bl_ue_over_vinfref, rtol, atol, "upper_bl_ue_over_vinf" ) ) success = false;
+    if ( !compare_values( lower_bl_ue_over_vinf, lower_bl_ue_over_vinfref, rtol, atol, "lower_bl_ue_over_vinf" ) ) success = false;
+    if ( !compare_values( upper_theta, upper_thetaref, rtol, 0.0, "upper_theta" ) ) success = false;
+    if ( !compare_values( lower_theta, lower_thetaref, rtol, 0.0, "lower_theta" ) ) success = false;
+    if ( !compare_values( upper_H, upper_Href, rtol, 0.0, "upper_H" ) ) success = false;
+    if ( !compare_values( lower_H, lower_Href, rtol, 0.0, "lower_H" ) ) success = false;
 
 
     std::vector < double > yeval;
     nf.evaluate( x, yeval );
 
-    if ( !compare( yeval, yreffuse ) ) success = false;
+    if ( !compare_values( yeval, yreffuse, rtol, atol, "yeval" ) ) success = false;
 
 
     nf.evaluate( analysis_confidence,
@@ -538,12 +543,7 @@ bool test_neuralfoil()
                  xtr_upper,
                  xtr_lower );
 
-    if ( !compare( analysis_confidence, analysis_confidenceref ) ) success = false;
-    if ( !compare( CL, CLref ) ) success = false;
-    if ( !compare( CD, CDref ) ) success = false;
-    if ( !compare( CM, CMref ) ) success = false;
-    if ( !compare( Top_Xtr, Top_Xtrref ) ) success = false;
-    if ( !compare( Bot_Xtr, Bot_Xtrref ) ) success = false;
+    if ( !compare_values( { analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr }, scalarref, rtol, atol, "Scalar outputs of evaluate" ) ) success = false;
 
     nf.evaluate( analysis_confidence,
                  CL,
@@ -567,20 +567,15 @@ bool test_neuralfoil()
                  xtr_upper,
                  xtr_lower );
 
-    if ( !compare( analysis_confidence, analysis_confidenceref ) ) success = false;
-    if ( !compare( CL, CLref ) ) success = false;
-    if ( !compare( CD, CDref ) ) success = false;
-    if ( !compare( CM, CMref ) ) success = false;
-    if ( !compare( Top_Xtr, Top_Xtrref ) ) success = false;
-    if ( !compare( Bot_Xtr, Bot_Xtrref ) ) success = false;
+    if ( !compare_values( { analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr }, scalarref, rtol, atol, "Scalar outputs of evaluate with boundary layers" ) ) success = false;
 
 
-    if ( !compare( upper_bl_ue_over_vinf, upper_bl_ue_over_vinfref ) ) success = false;
-    if ( !compare( lower_bl_ue_over_vinf, lower_bl_ue_over_vinfref ) ) success = false;
-    if ( !compare( upper_theta, upper_thetaref ) ) success = false;
-    if ( !compare( lower_theta, lower_thetaref ) ) success = false;
-    if ( !compare( upper_H, upper_Href ) ) success = false;
-    if ( !compare( lower_H, lower_Href ) ) success = false;
+    if ( !compare_values( upper_bl_ue_over_vinf, upper_bl_ue_over_vinfref, rtol, atol, "upper_bl_ue_over_vinf" ) ) success = false;
+    if ( !compare_values( lower_bl_ue_over_vinf, lower_bl_ue_over_vinfref, rtol, atol, "lower_bl_ue_over_vinf" ) ) success = false;
+    if ( !compare_values( upper_theta, upper_thetaref, rtol, 0.0, "upper_theta" ) ) success = false;
+    if ( !compare_values( lower_theta, lower_thetaref, rtol, 0.0, "lower_theta" ) ) success = false;
+    if ( !compare_values( upper_H, upper_Href, rtol, 0.0, "upper_H" ) ) success = false;
+    if ( !compare_values( lower_H, lower_Href, rtol, 0.0, "lower_H" ) ) success = false;
 
     // --- Derivative Unit Test ---
 
@@ -599,8 +594,10 @@ bool test_neuralfoil()
     u.push_back( xtr_upper );
     u.push_back( xtr_lower );
 
-    auto eval_u = [&]( const std::vector < double > & v ) {
-        std::vector < double > res;
+    // The full model, 6 scalar outputs, at the inputs v.
+    const std::function < void ( const std::vector < double > &, std::vector < double > & ) > eval_u =
+        [&]( const std::vector < double > & v, std::vector < double > & res )
+    {
         double ac, cl, cd, cm, tx, bx;
         std::vector < double > c_up( v.begin(), v.begin() + 8 );
         std::vector < double > c_low( v.begin() + 8, v.begin() + 16 );
@@ -608,34 +605,37 @@ bool test_neuralfoil()
         nf.evaluate( ac, cl, cd, cm, tx, bx,
                      c_up, c_low, v[ 16 ], v[ 17 ], v[ 18 ], v[ 19 ], v[ 20 ], v[ 21 ], v[ 22 ] );
         res = { ac, cl, cd, cm, tx, bx };
-        return res;
     };
 
-    double eps = 1e-7;
-    std::vector < std::vector < double > > fd_jacobian( 6, std::vector < double > ( 23, 0.0 ) );
-
-    for ( int j = 0; j < 23; ++j )
+    // Each Jacobian column is scaled by the magnitude of its input, so Re * d/dRe is compared like the others.
+    // An input near zero uses its typical magnitude instead: 0.1 for the CST weights, 0.01 for CST_te, 0.1 rad
+    // for alpha and 0.1 for the transition locations.
+    std::vector < double > fd_scale( u.size() );
+    std::vector < double > fd_floor( u.size(), 0.1 );
+    fd_floor[ 17 ] = 0.01;     // CST_te
+    fd_floor[ 19 ] = 1.0;      // Re
+    fd_floor[ 20 ] = 1.0;      // n_crit
+    printf( "Finite difference scale floor used for inputs:" );
+    for ( size_t j = 0; j < u.size(); j++ )
     {
-        std::vector < double > u_plus = u;
-        std::vector < double > u_minus = u;
-        u_plus[ j ] += eps;
-        u_minus[ j ] -= eps;
-
-        auto y_plus = eval_u( u_plus );
-        auto y_minus = eval_u( u_minus );
-
-        for ( int i = 0; i < 6; ++i )
+        fd_scale[ j ] = std::abs( u[ j ] );
+        if ( fd_scale[ j ] < fd_floor[ j ] )
         {
-            fd_jacobian[ i ][ j ] = ( y_plus[ i ] - y_minus[ i ] ) / ( 2.0 * eps );
+            fd_scale[ j ] = fd_floor[ j ];
+            printf( " %zu", j );
         }
     }
+    printf( "\n" );
 
-    // We use a looser tolerance for FD comparison (1e-6) because the FD has inherent error.
-    // In the other tests, we are comparing to reference calculations from Python.  The Python
-    // implementation does not have derivatives, we are instead comparing to a FD approximation
-    // here.
-    printf( "Jacobian\n" );
-    if ( !compare( jacobian, fd_jacobian, 1e-6 ) ) success = false;
+    // Each step is fd_delta times its input's scale, the step with the smallest largest error estimate.  The
+    // tolerance of each row is its error estimate from central_differences, with the model accurate to rtol and
+    // atol as above.
+    const double fd_delta = 1e-5;
+    std::vector < std::vector < double > > fd_jacobian;
+    std::vector < double > fd_tol;
+    central_differences( eval_u, u, fd_scale, fd_delta, rtol, std::vector < double > ( 6, atol ), fd_jacobian, fd_tol );
+
+    if ( !compare_jacobian( jacobian, fd_jacobian, fd_scale, fd_tol, "Jacobian against central differences" ) ) success = false;
 
 
     // --- Full Evaluate Derivatives (Scalar + Vector) ---
@@ -648,8 +648,10 @@ bool test_neuralfoil()
                                   full_jacobian, CST_up, CST_low, CST_le, CST_te,
                                   alpha * M_PI / 180.0, Re, n_crit, xtr_upper, xtr_lower );
 
-    auto eval_full = [&]( const std::vector < double > & v ) {
-        std::vector < double > res;
+    // The full model, all 198 outputs, at the inputs v.
+    const std::function < void ( const std::vector < double > &, std::vector < double > & ) > eval_full =
+        [&]( const std::vector < double > & v, std::vector < double > & res )
+    {
         double ac, cl, cd, cm, tx, bx;
         std::vector < double > u_ue, l_ue, u_th, l_th, u_h, l_h;
         std::vector < double > c_up( v.begin(), v.begin() + 8 );
@@ -666,30 +668,21 @@ bool test_neuralfoil()
         res.insert( res.end(), l_th.begin(), l_th.end() );
         res.insert( res.end(), u_h.begin(), u_h.end() );
         res.insert( res.end(), l_h.begin(), l_h.end() );
-        return res;
     };
 
-    const size_t n_full_out = 6 + 32 * 6;
-    std::vector < std::vector < double > > fd_full_jacobian( n_full_out, std::vector < double > ( 23, 0.0 ) );
-
-    for ( int j = 0; j < 23; ++j )
+    // The scalar outputs and ue are network outputs, accurate to atol.  theta and H are exponentials of network
+    // outputs, accurate to rtol.
+    std::vector < double > full_atol( 6 + 32 * 6, 0.0 );
+    for ( int i = 0; i < 6 + 32 * 2; i++ )
     {
-        std::vector < double > u_plus = u;
-        std::vector < double > u_minus = u;
-        u_plus[ j ] += eps;
-        u_minus[ j ] -= eps;
-
-        auto y_plus = eval_full( u_plus );
-        auto y_minus = eval_full( u_minus );
-
-        for ( size_t i = 0; i < n_full_out; ++i )
-        {
-            fd_full_jacobian[ i ][ j ] = ( y_plus[ i ] - y_minus[ i ] ) / ( 2.0 * eps );
-        }
+        full_atol[ i ] = atol;
     }
 
-    printf( "Full Jacobian (Scalar + Vector outputs)\n" );
-    if ( !compare( full_jacobian, fd_full_jacobian, 1e-6 ) ) success = false;
+    std::vector < std::vector < double > > fd_full_jacobian;
+    std::vector < double > fd_full_tol;
+    central_differences( eval_full, u, fd_scale, fd_delta, rtol, full_atol, fd_full_jacobian, fd_full_tol );
+
+    if ( !compare_jacobian( full_jacobian, fd_full_jacobian, fd_scale, fd_full_tol, "Full Jacobian (Scalar + Vector outputs) against central differences" ) ) success = false;
 
 
     printf( "\n" );
