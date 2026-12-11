@@ -336,25 +336,42 @@ void neuralfoil::evaluate_with_derivatives( double & analysis_confidence,
     std::vector < double > x_net;
     inputs( x_net, CST_up, CST_low, CST_le, CST_te, alpharad, Re, n_crit, xtr_upper, xtr_lower );
 
+    // Forward mode, one tangent per input through all rows of the last layer.
+    std::vector < std::vector < double > > xdot( NUM_INPUTS );
+    for ( int k = 0; k < NUM_INPUTS; k++ )
+    {
+        input_tangent( xdot[ k ], k, alpharad, Re );
+    }
+
+    const int nout = static_cast < int >( m_Biases.back().size() );
     std::vector < double > y_net;
-    std::vector < std::vector < double > > dy_dx;
-    evaluate_with_derivatives( x_net, y_net, dy_dx );
+    std::vector < std::vector < double > > ydot;
+    evaluate_with_tangents( x_net, xdot, nout, y_net, ydot );
 
     unpacky( y_net, Re,
              analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr,
              upper_bl_ue_over_vinf, lower_bl_ue_over_vinf,
              upper_theta, lower_theta, upper_H, lower_H );
 
-    std::vector < std::vector < double > > dx_du;
-    inputs_derivatives( dx_du, alpharad, Re );
-
     std::vector < std::vector < double > > dyf_dy;
     std::vector < double > dyf_dRe;
     unpacky_derivatives( dyf_dy, dyf_dRe, y_net, Re );
 
-    std::vector < std::vector < double > > dyf_dx;
-    multiply( dyf_dy, dy_dx, dyf_dx );
-    multiply( dyf_dx, dx_du, jacobian );
+    // jacobian = dyf_dy * ydot, over the one or two nonzero entries in each row of dyf_dy.
+    jacobian.assign( dyf_dy.size(), std::vector < double > ( NUM_INPUTS, 0.0 ) );
+    for ( size_t i = 0; i < dyf_dy.size(); i++ )
+    {
+        for ( size_t j = 0; j < dyf_dy[ i ].size(); j++ )
+        {
+            if ( dyf_dy[ i ][ j ] != 0.0 )
+            {
+                for ( int k = 0; k < NUM_INPUTS; k++ )
+                {
+                    jacobian[ i ][ k ] += dyf_dy[ i ][ j ] * ydot[ j ][ k ];
+                }
+            }
+        }
+    }
 
     // unpacky also depends on Re directly.
     for ( size_t i = 0; i < jacobian.size(); i++ )
