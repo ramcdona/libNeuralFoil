@@ -392,8 +392,10 @@ void neuralfoil::evaluate( double & analysis_confidence,
             Re, n_crit, xtr_upper,
             xtr_lower );
 
+    // Only the scalar rows of the last layer, with no tangents.
     std::vector < double > y;
-    evaluate( x, y );
+    std::vector < std::vector < double > > ydot;
+    evaluate_with_tangents( x, std::vector < std::vector < double > > (), NUM_SCALAR_OUTPUTS, y, ydot );
 
     unpacky( y,
            analysis_confidence,
