@@ -51,5 +51,9 @@ void multiply_transpose_columns( const std::vector < std::vector < double > > & 
 void multiply_columns_scalar( const std::vector < std::vector < double > > & W, int nrows, const double * X, int m, double * Z );
 void multiply_transpose_columns_scalar( const std::vector < std::vector < double > > & W, int nrows, const double * H, int m, double * G );
 
+// The SIMD instruction set the products use: "NEON", "AVX2" (with FMA) or "SSE2" when the compiler builds for it,
+// "scalar" otherwise or when LNF_NO_SIMD is defined.
+const char * simd_instruction_set();
+
 } // namespace nf
 #endif //MATSOLVE_H

@@ -157,6 +157,9 @@ bool test_matsolve()
     unsigned int state = 12345u;
     double maxratio_multiply = 0.0;
     double maxratio_transpose = 0.0;
+    double maxratio_multiply_scalar = 0.0;
+    double maxratio_transpose_scalar = 0.0;
+    double maxratio_simd = 0.0;
 
     for ( size_t ir = 0; ir < row_counts.size(); ir++ )
     {
@@ -191,13 +194,30 @@ bool test_matsolve()
 
                 multiply_columns_error( maxratio_multiply, W, nrows, X, m, Z, Znaive );
                 multiply_transpose_columns_error( maxratio_transpose, W, nrows, H, m, G, Gnaive );
+
+                // The SIMD products against the scalar products.
+                std::vector < double > Zscalar( nrows * m );
+                std::vector < double > Gscalar( ncols * m );
+                nf::multiply_columns_scalar( W, nrows, X.data(), m, Zscalar.data() );
+                nf::multiply_transpose_columns_scalar( W, nrows, H.data(), m, Gscalar.data() );
+
+                multiply_columns_error( maxratio_multiply_scalar, W, nrows, X, m, Zscalar, Znaive );
+                multiply_transpose_columns_error( maxratio_transpose_scalar, W, nrows, H, m, Gscalar, Gnaive );
+
+                multiply_columns_error( maxratio_simd, W, nrows, X, m, Z, Zscalar );
+                multiply_transpose_columns_error( maxratio_simd, W, nrows, H, m, G, Gscalar );
             }
         }
     }
 
     // Each error is over its bound, so each tolerance is 1.
+    printf( "SIMD: %s\n", nf::simd_instruction_set() );
     if ( !compare_values( maxratio_multiply, 0.0, 0.0, 1.0, "Matrix times columns against a plain loop, error over its bound" ) ) success = false;
     if ( !compare_values( maxratio_transpose, 0.0, 0.0, 1.0, "Matrix transpose times columns against a plain loop, error over its bound" ) ) success = false;
+
+    if ( !compare_values( maxratio_multiply_scalar, 0.0, 0.0, 1.0, "Scalar matrix times columns against a plain loop, error over its bound" ) ) success = false;
+    if ( !compare_values( maxratio_transpose_scalar, 0.0, 0.0, 1.0, "Scalar matrix transpose times columns against a plain loop, error over its bound" ) ) success = false;
+    if ( !compare_values( maxratio_simd, 0.0, 0.0, 1.0, "SIMD against scalar products, error over its bound" ) ) success = false;
 
     printf( "\n" );
 

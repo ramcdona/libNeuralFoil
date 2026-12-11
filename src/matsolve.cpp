@@ -13,6 +13,18 @@
 
 #include <algorithm>  // for std::swap
 
+// SIMD instruction set, chosen at compile time.  Define LNF_NO_SIMD to use the scalar products.
+#if !defined( LNF_NO_SIMD ) && ( defined( __aarch64__ ) || defined( _M_ARM64 ) )
+#define LNF_SIMD_NEON
+#include <arm_neon.h>
+#elif !defined( LNF_NO_SIMD ) && defined( __AVX2__ ) && ( defined( __FMA__ ) || defined( _MSC_VER ) )
+#define LNF_SIMD_AVX2
+#include <immintrin.h>
+#elif !defined( LNF_NO_SIMD ) && ( defined( __SSE2__ ) || defined( _M_X64 ) || ( defined( _M_IX86_FP ) && _M_IX86_FP >= 2 ) )
+#define LNF_SIMD_SSE2
+#include <emmintrin.h>
+#endif
+
 namespace nf
 {
 
@@ -369,6 +381,274 @@ void multiply_transpose_columns_block( const std::vector < std::vector < double 
     }
 }
 
+#if defined( LNF_SIMD_NEON ) || defined( LNF_SIMD_AVX2 ) || defined( LNF_SIMD_SSE2 )
+
+// A vector of VW doubles, NREG vector registers.
+#if defined( LNF_SIMD_NEON )
+
+typedef float64x2_t vdouble;
+const int VW = 2;
+const int NREG = 32;
+
+inline vdouble vzero() { return vdupq_n_f64( 0.0 ); }
+inline vdouble vset( const double x ) { return vdupq_n_f64( x ); }
+inline vdouble vload( const double * p ) { return vld1q_f64( p ); }
+inline void vstore( double * p, const vdouble v ) { vst1q_f64( p, v ); }
+inline vdouble vfma( const vdouble acc, const vdouble a, const vdouble b ) { return vfmaq_f64( acc, a, b ); }
+inline double vsum( const vdouble v ) { return vgetq_lane_f64( v, 0 ) + vgetq_lane_f64( v, 1 ); }
+
+#elif defined( LNF_SIMD_AVX2 )
+
+typedef __m256d vdouble;
+const int VW = 4;
+const int NREG = 16;
+
+inline vdouble vzero() { return _mm256_setzero_pd(); }
+inline vdouble vset( const double x ) { return _mm256_set1_pd( x ); }
+inline vdouble vload( const double * p ) { return _mm256_loadu_pd( p ); }
+inline void vstore( double * p, const vdouble v ) { _mm256_storeu_pd( p, v ); }
+inline vdouble vfma( const vdouble acc, const vdouble a, const vdouble b ) { return _mm256_fmadd_pd( a, b, acc ); }
+inline double vsum( const vdouble v )
+{
+    const __m128d s = _mm_add_pd( _mm256_castpd256_pd128( v ), _mm256_extractf128_pd( v, 1 ) );
+    return _mm_cvtsd_f64( s ) + _mm_cvtsd_f64( _mm_unpackhi_pd( s, s ) );
+}
+
+#else
+
+typedef __m128d vdouble;
+const int VW = 2;
+const int NREG = 16;
+
+inline vdouble vzero() { return _mm_setzero_pd(); }
+inline vdouble vset( const double x ) { return _mm_set1_pd( x ); }
+inline vdouble vload( const double * p ) { return _mm_loadu_pd( p ); }
+inline void vstore( double * p, const vdouble v ) { _mm_storeu_pd( p, v ); }
+inline vdouble vfma( const vdouble acc, const vdouble a, const vdouble b ) { return _mm_add_pd( acc, _mm_mul_pd( a, b ) ); }
+inline double vsum( const vdouble v ) { return _mm_cvtsd_f64( v ) + _mm_cvtsd_f64( _mm_unpackhi_pd( v, v ) ); }
+
+#endif
+
+// Block size that fits M * B sums, B loaded vectors and one more in the registers, from 1 to 8.
+constexpr int simd_block( const int M )
+{
+    return std::max( 1, std::min( 8, ( NREG - 2 ) / ( M + 1 ) ) );
+}
+
+// Z = W * X for M columns.  R rows of W at a time, each sum split over the VW lanes of a vector, give R * M
+// vector sums.
+template < int M >
+void multiply_columns_block_simd( const std::vector < std::vector < double > > & W,
+                                  const int nrows,
+                                  const double * X,
+                                  double * Z )
+{
+    constexpr int R = simd_block( M );
+    const int ncols = static_cast < int >( W[ 0 ].size() );
+    const int nv = ncols - ncols % VW;
+
+    int i = 0;
+    for ( ; i + R <= nrows; i += R )
+    {
+        const double * w[ R ];
+        for ( int r = 0; r < R; r++ )
+        {
+            w[ r ] = W[ i + r ].data();
+        }
+
+        vdouble acc[ R ][ M ];
+        for ( int r = 0; r < R; r++ )
+        {
+            for ( int c = 0; c < M; c++ )
+            {
+                acc[ r ][ c ] = vzero();
+            }
+        }
+
+        for ( int j = 0; j < nv; j += VW )
+        {
+            vdouble wv[ R ];
+            for ( int r = 0; r < R; r++ )
+            {
+                wv[ r ] = vload( w[ r ] + j );
+            }
+            for ( int c = 0; c < M; c++ )
+            {
+                const vdouble xv = vload( X + c * ncols + j );
+                for ( int r = 0; r < R; r++ )
+                {
+                    acc[ r ][ c ] = vfma( acc[ r ][ c ], wv[ r ], xv );
+                }
+            }
+        }
+
+        for ( int r = 0; r < R; r++ )
+        {
+            for ( int c = 0; c < M; c++ )
+            {
+                double sum = vsum( acc[ r ][ c ] );
+                for ( int j = nv; j < ncols; j++ )
+                {
+                    sum += w[ r ][ j ] * X[ c * ncols + j ];
+                }
+                Z[ c * nrows + i + r ] = sum;
+            }
+        }
+    }
+
+    for ( ; i < nrows; i++ )
+    {
+        const double * w = W[ i ].data();
+        vdouble acc[ M ];
+        for ( int c = 0; c < M; c++ )
+        {
+            acc[ c ] = vzero();
+        }
+
+        for ( int j = 0; j < nv; j += VW )
+        {
+            const vdouble wv = vload( w + j );
+            for ( int c = 0; c < M; c++ )
+            {
+                acc[ c ] = vfma( acc[ c ], wv, vload( X + c * ncols + j ) );
+            }
+        }
+
+        for ( int c = 0; c < M; c++ )
+        {
+            double sum = vsum( acc[ c ] );
+            for ( int j = nv; j < ncols; j++ )
+            {
+                sum += w[ j ] * X[ c * ncols + j ];
+            }
+            Z[ c * nrows + i ] = sum;
+        }
+    }
+}
+
+// G = W^T * H for M columns.  A sum of rows of W, K vectors of columns of W at a time, gives K * M vector sums.
+// Each sum runs over i in order.
+template < int M >
+void multiply_transpose_columns_block_simd( const std::vector < std::vector < double > > & W,
+                                            const int nrows,
+                                            const double * H,
+                                            double * G )
+{
+    constexpr int K = simd_block( M );
+    constexpr int L = K * VW;
+    const int ncols = static_cast < int >( W[ 0 ].size() );
+
+    int j = 0;
+    for ( ; j + L <= ncols; j += L )
+    {
+        vdouble acc[ M ][ K ];
+        for ( int c = 0; c < M; c++ )
+        {
+            for ( int k = 0; k < K; k++ )
+            {
+                acc[ c ][ k ] = vzero();
+            }
+        }
+
+        for ( int i = 0; i < nrows; i++ )
+        {
+            const double * w = W[ i ].data() + j;
+            vdouble wv[ K ];
+            for ( int k = 0; k < K; k++ )
+            {
+                wv[ k ] = vload( w + k * VW );
+            }
+            for ( int c = 0; c < M; c++ )
+            {
+                const vdouble hv = vset( H[ c * nrows + i ] );
+                for ( int k = 0; k < K; k++ )
+                {
+                    acc[ c ][ k ] = vfma( acc[ c ][ k ], wv[ k ], hv );
+                }
+            }
+        }
+
+        for ( int c = 0; c < M; c++ )
+        {
+            for ( int k = 0; k < K; k++ )
+            {
+                vstore( G + c * ncols + j + k * VW, acc[ c ][ k ] );
+            }
+        }
+    }
+
+    for ( ; j < ncols; j++ )
+    {
+        double acc[ M ] = {};
+        for ( int i = 0; i < nrows; i++ )
+        {
+            const double w = W[ i ][ j ];
+            for ( int c = 0; c < M; c++ )
+            {
+                acc[ c ] += w * H[ c * nrows + i ];
+            }
+        }
+        for ( int c = 0; c < M; c++ )
+        {
+            G[ c * ncols + j ] = acc[ c ];
+        }
+    }
+}
+
+void multiply_columns_simd( const std::vector < std::vector < double > > & W,
+                            const int nrows,
+                            const double * X,
+                            const int m,
+                            double * Z )
+{
+    const int ncols = static_cast < int >( W[ 0 ].size() );
+
+    for ( int c0 = 0; c0 < m; c0 += 8 )
+    {
+        const double * x = X + c0 * ncols;
+        double * z = Z + c0 * nrows;
+        switch ( std::min( 8, m - c0 ) )
+        {
+            case 1: multiply_columns_block_simd < 1 >( W, nrows, x, z ); break;
+            case 2: multiply_columns_block_simd < 2 >( W, nrows, x, z ); break;
+            case 3: multiply_columns_block_simd < 3 >( W, nrows, x, z ); break;
+            case 4: multiply_columns_block_simd < 4 >( W, nrows, x, z ); break;
+            case 5: multiply_columns_block_simd < 5 >( W, nrows, x, z ); break;
+            case 6: multiply_columns_block_simd < 6 >( W, nrows, x, z ); break;
+            case 7: multiply_columns_block_simd < 7 >( W, nrows, x, z ); break;
+            default: multiply_columns_block_simd < 8 >( W, nrows, x, z ); break;
+        }
+    }
+}
+
+void multiply_transpose_columns_simd( const std::vector < std::vector < double > > & W,
+                                      const int nrows,
+                                      const double * H,
+                                      const int m,
+                                      double * G )
+{
+    const int ncols = static_cast < int >( W[ 0 ].size() );
+
+    for ( int c0 = 0; c0 < m; c0 += 8 )
+    {
+        const double * h = H + c0 * nrows;
+        double * g = G + c0 * ncols;
+        switch ( std::min( 8, m - c0 ) )
+        {
+            case 1: multiply_transpose_columns_block_simd < 1 >( W, nrows, h, g ); break;
+            case 2: multiply_transpose_columns_block_simd < 2 >( W, nrows, h, g ); break;
+            case 3: multiply_transpose_columns_block_simd < 3 >( W, nrows, h, g ); break;
+            case 4: multiply_transpose_columns_block_simd < 4 >( W, nrows, h, g ); break;
+            case 5: multiply_transpose_columns_block_simd < 5 >( W, nrows, h, g ); break;
+            case 6: multiply_transpose_columns_block_simd < 6 >( W, nrows, h, g ); break;
+            case 7: multiply_transpose_columns_block_simd < 7 >( W, nrows, h, g ); break;
+            default: multiply_transpose_columns_block_simd < 8 >( W, nrows, h, g ); break;
+        }
+    }
+}
+
+#endif
+
 } // namespace
 
 // The block shapes keep 8 to 18 sums in registers.
@@ -431,7 +711,11 @@ void multiply_columns( const std::vector < std::vector < double > > & W,
                        const int m,
                        double * Z )
 {
+#if defined( LNF_SIMD_NEON ) || defined( LNF_SIMD_AVX2 ) || defined( LNF_SIMD_SSE2 )
+    multiply_columns_simd( W, nrows, X, m, Z );
+#else
     multiply_columns_scalar( W, nrows, X, m, Z );
+#endif
 }
 
 void multiply_transpose_columns( const std::vector < std::vector < double > > & W,
@@ -440,7 +724,24 @@ void multiply_transpose_columns( const std::vector < std::vector < double > > & 
                                  const int m,
                                  double * G )
 {
+#if defined( LNF_SIMD_NEON ) || defined( LNF_SIMD_AVX2 ) || defined( LNF_SIMD_SSE2 )
+    multiply_transpose_columns_simd( W, nrows, H, m, G );
+#else
     multiply_transpose_columns_scalar( W, nrows, H, m, G );
+#endif
+}
+
+const char * simd_instruction_set()
+{
+#if defined( LNF_SIMD_NEON )
+    return "NEON";
+#elif defined( LNF_SIMD_AVX2 )
+    return "AVX2";
+#elif defined( LNF_SIMD_SSE2 )
+    return "SSE2";
+#else
+    return "scalar";
+#endif
 }
 
 } // namespace nf
