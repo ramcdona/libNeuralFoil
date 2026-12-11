@@ -7,6 +7,7 @@
 #define TEST_HELPERS_H
 
 #include <functional>
+#include <string>
 #include <vector>
 
 bool compare( double x, double xref, double tol = 1e-12, bool print = false );
