@@ -175,4 +175,31 @@ void permute( const signed_permutation & P, const std::vector < double > & x, st
     }
 }
 
+// Each row of B is P times that row of A.
+void permute_rows( const signed_permutation & P, const std::vector < std::vector < double > > & A, std::vector < std::vector < double > > & B )
+{
+    B.resize( A.size() );
+    for ( size_t i = 0; i < A.size(); i++ )
+    {
+        permute( P, A[ i ], B[ i ] );
+    }
+}
+
+// Each column of B is P times that column of A, over the first A.size() rows.
+void permute_columns( const signed_permutation & P, const std::vector < std::vector < double > > & A, std::vector < std::vector < double > > & B )
+{
+    const size_t n = A.size();
+    B.resize( n );
+    for ( size_t i = 0; i < n; i++ )
+    {
+        const std::vector < double > & a = A[ P.index[ i ] ];
+        const double s = P.sign[ i ];
+        B[ i ].resize( a.size() );
+        for ( size_t k = 0; k < a.size(); k++ )
+        {
+            B[ i ][ k ] = s * a[ k ];
+        }
+    }
+}
+
 } // namespace nf

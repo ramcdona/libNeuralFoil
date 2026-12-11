@@ -335,8 +335,6 @@ protected:
 
     static void multiply( const std::vector < std::vector < double > > & A, const std::vector < std::vector < double > > & B, std::vector < std::vector < double > > & C );
 
-    static void add( const std::vector < std::vector < double > > & A, const std::vector < std::vector < double > > & B, std::vector < std::vector < double > > & C );
-
     static void plus_equals( std::vector < double > & v, const std::vector < double > & u, double s );
 
     double squared_mahalanobis_distance( const std::vector < double > & x ) const;
@@ -376,14 +374,11 @@ protected:
                                     const double & Re );
 
     static void flipx( const std::vector < double > & x, std::vector < double > & xflip );
-    static void flipx_derivatives( std::vector < std::vector < double > > & df_dx );
 
     static void unflipy( const std::vector < double > & y, std::vector < double > & yflip );
-    static void unflipy_derivatives( std::vector < std::vector < double > > & du_dy );
 
     static void fusey( const std::vector < double > & y, const std::vector < double > & yflip, std::vector < double > & yfuse );
-    static void fusey_derivatives( std::vector < std::vector < double > > & dfuse_dy,
-                                   std::vector < std::vector < double > > & dfuse_dyunflip,
+    static void fusey_derivatives( std::vector < double > & dfuse,
                                    const std::vector < double > & y,
                                    const std::vector < double > & yunflip );
 

@@ -106,17 +106,6 @@ static const signed_permutation & unflipy_permutation()
     return P;
 }
 
-// A dense matrix of P.
-static void permutation_matrix( const signed_permutation & P, std::vector < std::vector < double > > & M )
-{
-    const size_t n = P.index.size();
-    M.assign( n, std::vector < double > ( n, 0.0 ) );
-    for ( size_t i = 0; i < n; i++ )
-    {
-        M[ i ][ P.index[ i ] ] = P.sign[ i ];
-    }
-}
-
 neuralfoil::neuralfoil()
 {
     m_LoadSuccess = false;
@@ -530,22 +519,6 @@ void neuralfoil::multiply( const std::vector < std::vector < double > > & A, con
     }
 }
 
-void neuralfoil::add( const std::vector < std::vector < double > > & A,
-                      const std::vector < std::vector < double > > & B,
-                      std::vector < std::vector < double > > & C )
-{
-    const size_t rows = A.size();
-    const size_t cols = A[ 0 ].size();
-    C.assign( rows, std::vector < double > ( cols, 0.0 ) );
-    for ( size_t i = 0; i < rows; i++ )
-    {
-        for ( size_t j = 0; j < cols; j++ )
-        {
-            C[ i ][ j ] = A[ i ][ j ] + B[ i ][ j ];
-        }
-    }
-}
-
 // v += u * s   where v, u are vectors and s is scalar
 void neuralfoil::plus_equals( std::vector < double > & v, const std::vector < double > & u, const double s )
 {
@@ -729,20 +702,31 @@ void neuralfoil::evaluate_with_derivatives( const std::vector < double > & x,
     unflipy( yflip, yunflip );
     fusey( y_normal, yunflip, y_fused );
 
-    // Derivatives of symmetry steps
-    std::vector < std::vector < double > > dxflip_dx, dyunflip_dyflip, dfuse_dy, dfuse_dyunflip;
-    flipx_derivatives( dxflip_dx );
-    unflipy_derivatives( dyunflip_dyflip );
-    fusey_derivatives( dfuse_dy, dfuse_dyunflip, y_normal, yunflip );
+    // Derivatives of symmetry steps.  flipx and unflipy are signed permutations and fusey is diagonal, so each
+    // applies directly.  flipx is its own transpose, so a row of dyflip/dxflip times dxflip/dx is its flip.
+    // dyunflip/dx is the unflip of each column of dyflip/dx.
+    const size_t n_out = y_normal.size();
+    const size_t n_in = x.size();
 
-    // Combine using chain rule: dyfused/dx = term1 + term2
-    std::vector < std::vector < double > > term1, term2, tmp1, tmp2;
-    multiply( dfuse_dy, dy_dx, term1 );
-    multiply( dfuse_dyunflip, dyunflip_dyflip, tmp1 );
-    multiply( tmp1, dyflip_dxflip, tmp2 );
-    multiply( tmp2, dxflip_dx, term2 );
+    std::vector < std::vector < double > > dyflip_dx;
+    std::vector < std::vector < double > > dyunflip_dx;
+    permute_rows( flipx_permutation(), dyflip_dxflip, dyflip_dx );
+    permute_columns( unflipy_permutation(), dyflip_dx, dyunflip_dx );
 
-    add( term1, term2, dyfused_dx );
+    std::vector < double > dfuse;
+    fusey_derivatives( dfuse, y_normal, yunflip );
+
+    // Chain rule: dyfused/dx = dfuse * ( dy/dx + dyunflip/dx )
+    dyfused_dx.assign( n_out, std::vector < double > ( n_in, 0.0 ) );
+    for ( size_t i = 0; i < n_out; i++ )
+    {
+        for ( size_t k = 0; k < n_in; k++ )
+        {
+            const double term1 = dfuse[ i ] * dy_dx[ i ][ k ];
+            const double term2 = dfuse[ i ] * dyunflip_dx[ i ][ k ];
+            dyfused_dx[ i ][ k ] = term1 + term2;
+        }
+    }
 }
 
 void neuralfoil::inputs( std::vector < double > & x,
@@ -796,20 +780,10 @@ void neuralfoil::flipx( const std::vector < double > & x, std::vector < double >
     permute( flipx_permutation(), x, xflip );
 }
 
-void neuralfoil::flipx_derivatives( std::vector < std::vector < double > > & df_dx )
-{
-    permutation_matrix( flipx_permutation(), df_dx );
-}
-
 // The scalar outputs alone, or all of them.
 void neuralfoil::unflipy( const std::vector < double > & y, std::vector < double > & yflip )
 {
     permute( unflipy_permutation(), y, yflip );
-}
-
-void neuralfoil::unflipy_derivatives( std::vector < std::vector < double > > & du_dy )
-{
-    permutation_matrix( unflipy_permutation(), du_dy );
 }
 
 void neuralfoil::fusey( const std::vector < double > & y, const std::vector < double > & yflip, std::vector < double > & yfuse )
@@ -826,34 +800,25 @@ void neuralfoil::fusey( const std::vector < double > & y, const std::vector < do
     yfuse[ 5 ] = std::clamp( yfuse[ 5 ], 0.0, 1.0 );  // Bot_Xtr
 }
 
-void neuralfoil::fusey_derivatives( std::vector < std::vector < double > > & dfuse_dy,
-                                    std::vector < std::vector < double > > & dfuse_dyunflip,
+// The diagonal of dyfuse/dy, the same as dyfuse/dyunflip.
+void neuralfoil::fusey_derivatives( std::vector < double > & dfuse,
                                     const std::vector < double > & y,
                                     const std::vector < double > & yunflip )
 {
     const size_t n = y.size();
-    dfuse_dy.assign( n, std::vector < double > ( n, 0.0 ) );
-    dfuse_dyunflip.assign( n, std::vector < double > ( n, 0.0 ) );
+    dfuse.assign( n, 0.5 );
 
-    for ( size_t i = 0; i < n; i++ )
+    double dsig;
+    sigmoid_with_derivative( 0.5 * ( y[ 0 ] + yunflip[ 0 ] ), dsig );
+    dfuse[ 0 ] = 0.5 * dsig;
+
+    for ( size_t i = 4; i <= 5; i++ )
     {
-        double val = 0.5;
-        if ( i == 0 )
+        const double fused = 0.5 * ( y[ i ] + yunflip[ i ] );
+        if ( fused < 0.0 || fused > 1.0 )
         {
-            double dsig;
-            sigmoid_with_derivative( 0.5 * ( y[ 0 ] + yunflip[ 0 ] ), dsig );
-            val = 0.5 * dsig;
+            dfuse[ i ] = 0.0;
         }
-        else if ( i == 4 || i == 5 )
-        {
-            double fused = 0.5 * ( y[ i ] + yunflip[ i ] );
-            if ( fused < 0.0 || fused > 1.0 )
-            {
-                val = 0.0;
-            }
-        }
-        dfuse_dy[ i ][ i ] = val;
-        dfuse_dyunflip[ i ][ i ] = val;
     }
 }
 

@@ -27,5 +27,9 @@ struct signed_permutation
 
 void permute( const signed_permutation & P, const std::vector < double > & x, std::vector < double > & y );
 
+void permute_rows( const signed_permutation & P, const std::vector < std::vector < double > > & A, std::vector < std::vector < double > > & B );
+
+void permute_columns( const signed_permutation & P, const std::vector < std::vector < double > > & A, std::vector < std::vector < double > > & B );
+
 } // namespace nf
 #endif //MATSOLVE_H
