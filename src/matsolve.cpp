@@ -215,6 +215,21 @@ void permute_columns( const signed_permutation & P, const std::vector < std::vec
     }
 }
 
+// Each of the m columns of n entries in X, X[ c * n + j ], times P, into Y.  P maps the first n entries among
+// themselves.  X and Y must not overlap.
+void permute_columns( const signed_permutation & P, const double * X, const int n, const int m, double * Y )
+{
+    for ( int c = 0; c < m; c++ )
+    {
+        const double * x = X + c * n;
+        double * y = Y + c * n;
+        for ( int j = 0; j < n; j++ )
+        {
+            y[ j ] = P.sign[ j ] * x[ P.index[ j ] ];
+        }
+    }
+}
+
 void multiply( const std::vector < std::vector < double > > & A, std::vector < double > & B, std::vector < double > & C )
 {
     const size_t aRows = A.size();

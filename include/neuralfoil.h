@@ -120,6 +120,37 @@ class neuralfoil
 {
 public:
     /**
+     * @brief Jacobian column of each input, in the order of the evaluate arguments.
+     */
+    enum INPUT_INDEX
+    {
+        IN_CST_UP = 0,      ///< First of 8 upper surface CST weights
+        IN_CST_LOW = 8,     ///< First of 8 lower surface CST weights
+        IN_CST_LE = 16,     ///< Leading edge CST weight
+        IN_CST_TE,          ///< Trailing edge thickness
+        IN_ALPHA,           ///< Angle of attack in radians
+        IN_RE,              ///< Reynolds number
+        IN_N_CRIT,          ///< Transition criterion
+        IN_XTR_UPPER,       ///< Forced transition location, upper surface
+        IN_XTR_LOWER,       ///< Forced transition location, lower surface
+        NUM_INPUTS          ///< Number of inputs (23)
+    };
+
+    /**
+     * @brief Jacobian row of each scalar output.
+     */
+    enum OUTPUT_INDEX
+    {
+        OUT_CONFIDENCE = 0, ///< Analysis confidence
+        OUT_CL,             ///< Lift coefficient
+        OUT_CD,             ///< Drag coefficient
+        OUT_CM,             ///< Moment coefficient
+        OUT_TOP_XTR,        ///< Transition location, upper surface
+        OUT_BOT_XTR,        ///< Transition location, lower surface
+        NUM_SCALAR_OUTPUTS  ///< Number of scalar outputs (6)
+    };
+
+    /**
      * @brief Default constructor for neuralfoil.
      */
     neuralfoil();
@@ -324,6 +355,98 @@ public:
                                         const double & xtr_upper = 1.0,
                                         const double & xtr_lower = 1.0 ) const;
 
+    /**
+     * @brief Evaluate airfoil aerodynamics and the derivatives of the scalar outputs with respect to a few inputs.
+     *
+     * Forward mode.  Each listed input carries a tangent through the network beside the value, so the cost grows
+     * with the number of inputs listed and not with the number of outputs.  Only the scalar output rows of the
+     * last layer are evaluated.  With no inputs listed, this is a value evaluation of the scalar outputs.
+     *
+     * For a Newton iteration on alpha to reach a target CL, list { IN_ALPHA, IN_RE }.
+     *
+     * @param[out] analysis_confidence Confidence level of the analysis (0-1, higher is better)
+     * @param[out] CL Lift coefficient
+     * @param[out] CD Drag coefficient
+     * @param[out] CM Moment coefficient
+     * @param[out] Top_Xtr Transition location on upper surface (x/c)
+     * @param[out] Bot_Xtr Transition location on lower surface (x/c)
+     * @param[out] jacobian Jacobian matrix [6 x wrt.size()].
+     *             Rows (0-5): [confidence, CL, CD, CM, Top_Xtr, Bot_Xtr]
+     *             Column j: derivative with respect to input wrt[ j ]
+     * @param[in] wrt Inputs to differentiate with respect to, each an INPUT_INDEX (0-22)
+     * @param[in] CST_up CST weights for upper surface
+     * @param[in] CST_low CST weights for lower surface
+     * @param[in] CST_le Leading edge CST weight
+     * @param[in] CST_te Trailing edge thickness parameter
+     * @param[in] alpharad Angle of attack in radians
+     * @param[in] Re Reynolds number
+     * @param[in] n_crit Transition criterion (Ncrit), default is 9.0
+     * @param[in] xtr_upper Forced transition location on upper surface (x/c), default is 1.0 (free transition)
+     * @param[in] xtr_lower Forced transition location on lower surface (x/c), default is 1.0 (free transition)
+     */
+    void evaluate_with_derivatives_wrt( double & analysis_confidence,
+                                        double & CL,
+                                        double & CD,
+                                        double & CM,
+                                        double & Top_Xtr,
+                                        double & Bot_Xtr,
+                                        std::vector < std::vector < double > > & jacobian,
+                                        const std::vector < int > & wrt,
+                                        const std::vector < double > & CST_up,
+                                        const std::vector < double > & CST_low,
+                                        const double & CST_le,
+                                        const double & CST_te,
+                                        const double & alpharad,
+                                        const double & Re,
+                                        const double & n_crit = 9.0,
+                                        const double & xtr_upper = 1.0,
+                                        const double & xtr_lower = 1.0 ) const;
+
+    /**
+     * @brief Evaluate airfoil aerodynamics and the derivatives of a few scalar outputs with respect to all inputs.
+     *
+     * Reverse mode.  Each listed output carries an adjoint back through the network after the value pass, so the
+     * cost grows with the number of outputs listed and not with the number of inputs.  Only the scalar output rows
+     * of the last layer are evaluated.
+     *
+     * @param[out] analysis_confidence Confidence level of the analysis (0-1, higher is better)
+     * @param[out] CL Lift coefficient
+     * @param[out] CD Drag coefficient
+     * @param[out] CM Moment coefficient
+     * @param[out] Top_Xtr Transition location on upper surface (x/c)
+     * @param[out] Bot_Xtr Transition location on lower surface (x/c)
+     * @param[out] jacobian Jacobian matrix [of.size() x 23].
+     *             Row i: derivative of output of[ i ]
+     *             Columns (0-22): [CST_up(8), CST_low(8), CST_le, CST_te, alpha, Re, n_crit, xtr_upper, xtr_lower]
+     * @param[in] of Outputs to differentiate, each an OUTPUT_INDEX (0-5)
+     * @param[in] CST_up CST weights for upper surface
+     * @param[in] CST_low CST weights for lower surface
+     * @param[in] CST_le Leading edge CST weight
+     * @param[in] CST_te Trailing edge thickness parameter
+     * @param[in] alpharad Angle of attack in radians
+     * @param[in] Re Reynolds number
+     * @param[in] n_crit Transition criterion (Ncrit), default is 9.0
+     * @param[in] xtr_upper Forced transition location on upper surface (x/c), default is 1.0 (free transition)
+     * @param[in] xtr_lower Forced transition location on lower surface (x/c), default is 1.0 (free transition)
+     */
+    void evaluate_with_derivatives_of( double & analysis_confidence,
+                                       double & CL,
+                                       double & CD,
+                                       double & CM,
+                                       double & Top_Xtr,
+                                       double & Bot_Xtr,
+                                       std::vector < std::vector < double > > & jacobian,
+                                       const std::vector < int > & of,
+                                       const std::vector < double > & CST_up,
+                                       const std::vector < double > & CST_low,
+                                       const double & CST_le,
+                                       const double & CST_te,
+                                       const double & alpharad,
+                                       const double & Re,
+                                       const double & n_crit = 9.0,
+                                       const double & xtr_upper = 1.0,
+                                       const double & xtr_lower = 1.0 ) const;
+
 protected:
 
     static double sigmoid( const double x );
@@ -351,6 +474,24 @@ protected:
     void evaluate_with_derivatives( const std::vector < double > & x,
                                 std::vector < double > & y,
                                 std::vector < std::vector < double > > & dy_dx ) const;
+
+    void net_columns( const std::vector < double > & X,
+                      int m,
+                      int mp,
+                      int nlast,
+                      std::vector < double > & Y,
+                      std::vector < std::vector < double > > * Z ) const;
+
+    void evaluate_with_tangents( const std::vector < double > & x,
+                                 const std::vector < std::vector < double > > & xdot,
+                                 int nout,
+                                 std::vector < double > & y,
+                                 std::vector < std::vector < double > > & ydot ) const;
+
+    void evaluate_with_adjoints( const std::vector < double > & x,
+                                 const std::vector < std::vector < double > > & ybar,
+                                 std::vector < double > & y,
+                                 std::vector < std::vector < double > > & xbar ) const;
 
     static void inputs( std::vector < double > & x,
                         const std::vector < double > & CST_up,

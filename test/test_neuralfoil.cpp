@@ -688,6 +688,68 @@ bool test_neuralfoil()
     if ( !compare_jacobian( full_jacobian, fd_full_jacobian, fd_scale, fd_full_tol, "Full Jacobian (Scalar + Vector outputs) against central differences" ) ) success = false;
 
 
+    // --- Derivatives With Respect To A Few Inputs (forward mode) ---
+
+    // Two ways of forming the same Jacobian sum the same terms in different orders.  Over 12 cases at each of the
+    // eight model sizes they differ by at most 1.8e-13 of the largest scaled entry of a row; jtol is about 5
+    // times that.
+    const double jtol = 1e-12;
+
+    std::vector < int > all_inputs( nf::neuralfoil::NUM_INPUTS );
+    for ( int k = 0; k < nf::neuralfoil::NUM_INPUTS; k++ )
+    {
+        all_inputs[ k ] = k;
+    }
+
+    std::vector < std::vector < double > > wrt_jacobian;
+    nf.evaluate_with_derivatives_wrt( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, wrt_jacobian, all_inputs,
+                                      CST_up, CST_low, CST_le, CST_te, alpha * M_PI / 180.0, Re, n_crit, xtr_upper, xtr_lower );
+
+    if ( !compare_values( { analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr }, scalarref, rtol, atol, "Scalar outputs of evaluate_with_derivatives_wrt" ) ) success = false;
+
+    if ( !compare_jacobian( wrt_jacobian, jacobian, fd_scale, jtol, "Jacobian with respect to all inputs against evaluate_with_derivatives" ) ) success = false;
+
+    // The pair a Newton iteration on alpha to a target CL needs.
+    nf.evaluate_with_derivatives_wrt( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, wrt_jacobian,
+                                      { nf::neuralfoil::IN_ALPHA, nf::neuralfoil::IN_RE },
+                                      CST_up, CST_low, CST_le, CST_te, alpha * M_PI / 180.0, Re, n_crit, xtr_upper, xtr_lower );
+
+    // Its two columns in place of those of the central differences.
+    std::vector < std::vector < double > > fd_jacobian_wrt = fd_jacobian;
+    for ( int i = 0; i < 6; ++i )
+    {
+        fd_jacobian_wrt[ i ][ nf::neuralfoil::IN_ALPHA ] = wrt_jacobian[ i ][ 0 ];
+        fd_jacobian_wrt[ i ][ nf::neuralfoil::IN_RE ] = wrt_jacobian[ i ][ 1 ];
+    }
+
+    if ( !compare_jacobian( fd_jacobian_wrt, fd_jacobian, fd_scale, fd_tol, "Jacobian with respect to alpha and Re against central differences" ) ) success = false;
+
+
+    // --- Derivatives Of A Few Outputs (reverse mode) ---
+
+    std::vector < int > all_outputs( nf::neuralfoil::NUM_SCALAR_OUTPUTS );
+    for ( int i = 0; i < nf::neuralfoil::NUM_SCALAR_OUTPUTS; i++ )
+    {
+        all_outputs[ i ] = i;
+    }
+
+    std::vector < std::vector < double > > of_jacobian;
+    nf.evaluate_with_derivatives_of( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, of_jacobian, all_outputs,
+                                     CST_up, CST_low, CST_le, CST_te, alpha * M_PI / 180.0, Re, n_crit, xtr_upper, xtr_lower );
+
+    if ( !compare_values( { analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr }, scalarref, rtol, atol, "Scalar outputs of evaluate_with_derivatives_of" ) ) success = false;
+
+    if ( !compare_jacobian( of_jacobian, jacobian, fd_scale, jtol, "Jacobian of all outputs against evaluate_with_derivatives" ) ) success = false;
+
+    nf.evaluate_with_derivatives_of( analysis_confidence, CL, CD, CM, Top_Xtr, Bot_Xtr, of_jacobian,
+                                     { nf::neuralfoil::OUT_CL },
+                                     CST_up, CST_low, CST_le, CST_te, alpha * M_PI / 180.0, Re, n_crit, xtr_upper, xtr_lower );
+
+    std::vector < std::vector < double > > fd_dCL_du = { fd_jacobian[ nf::neuralfoil::OUT_CL ] };
+
+    if ( !compare_jacobian( of_jacobian, fd_dCL_du, fd_scale, std::vector < double > ( 1, fd_tol[ nf::neuralfoil::OUT_CL ] ), "Jacobian of CL against central differences" ) ) success = false;
+
+
     printf( "\n" );
 
     return success;
