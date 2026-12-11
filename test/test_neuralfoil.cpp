@@ -13,6 +13,7 @@
 
 #include "neuralfoil_public.h"
 #include "test_helpers.h"
+#include "../src/matsolve.h"
 
 bool test_neuralfoil()
 {
@@ -748,6 +749,38 @@ bool test_neuralfoil()
     std::vector < std::vector < double > > fd_dCL_du = { fd_jacobian[ nf::neuralfoil::OUT_CL ] };
 
     if ( !compare_jacobian( of_jacobian, fd_dCL_du, fd_scale, std::vector < double > ( 1, fd_tol[ nf::neuralfoil::OUT_CL ] ), "Jacobian of CL against central differences" ) ) success = false;
+
+
+    // --- Jacobians Against The Dense Chain Rule ---
+
+    // dy/du = dyf/dy * dy/dx * dx/du, with every matrix formed in full.
+    std::vector < double > y_dense;
+    std::vector < std::vector < double > > dy_dx_dense;
+    nf.evaluate_with_derivatives( x, y_dense, dy_dx_dense );
+
+    std::vector < std::vector < double > > dx_du_dense;
+    nf.inputs_derivatives( dx_du_dense, alpha * M_PI / 180.0, Re );
+
+    std::vector < std::vector < double > > dyf_dy_dense;
+    std::vector < std::vector < double > > dyf_dx_dense;
+    std::vector < std::vector < double > > dense_jacobian;
+    nf.unpacky_derivatives( dyf_dy_dense, y_dense );
+    nf::multiply( dyf_dy_dense, dy_dx_dense, dyf_dx_dense );
+    nf::multiply( dyf_dx_dense, dx_du_dense, dense_jacobian );
+
+    if ( !compare_jacobian( jacobian, dense_jacobian, fd_scale, jtol, "Jacobian against the dense chain rule" ) ) success = false;
+
+    std::vector < double > dyf_dRe_dense;
+    std::vector < std::vector < double > > dense_full_jacobian;
+    nf.unpacky_derivatives( dyf_dy_dense, dyf_dRe_dense, y_dense, Re );
+    nf::multiply( dyf_dy_dense, dy_dx_dense, dyf_dx_dense );
+    nf::multiply( dyf_dx_dense, dx_du_dense, dense_full_jacobian );
+    for ( size_t i = 0; i < dense_full_jacobian.size(); i++ )
+    {
+        dense_full_jacobian[ i ][ nf::neuralfoil::IN_RE ] += dyf_dRe_dense[ i ];
+    }
+
+    if ( !compare_jacobian( full_jacobian, dense_full_jacobian, fd_scale, jtol, "Full Jacobian against the dense chain rule" ) ) success = false;
 
 
     printf( "\n" );

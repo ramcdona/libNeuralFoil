@@ -19,11 +19,14 @@ public:
     using neuralfoil::squared_mahalanobis_distance;
     using neuralfoil::net;
     using neuralfoil::evaluate;
+    using neuralfoil::evaluate_with_derivatives;
     using neuralfoil::inputs;
+    using neuralfoil::inputs_derivatives;
     using neuralfoil::flipx;
     using neuralfoil::unflipy;
     using neuralfoil::fusey;
     using neuralfoil::unpacky;
+    using neuralfoil::unpacky_derivatives;
 };
 
 } // namespace nf
